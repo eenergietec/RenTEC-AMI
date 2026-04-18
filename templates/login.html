@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RenTEC AMI | Connexion HES</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <!-- Font Awesome pour les icônes si nécessaire -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+
+<div class="login-container">
+    <div class="login-bg-shape1"></div>
+    <div class="login-bg-shape2"></div>
+
+    <div class="login-box glass-panel">
+        <h1 class="title-outfit">HES Platform</h1>
+        <p>Advanced Metering Infrastructure</p>
+
+        {% if error %}
+        <div class="alert-danger">
+            <i class="fa-solid fa-triangle-exclamation"></i> {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('login') }}">
+            <div class="form-group">
+                <label for="username">Identifiant Administrateur</label>
+                <div style="position: relative;">
+                    <i class="fa-solid fa-user" style="position: absolute; top: 18px; left: 15px; color: var(--text-muted);"></i>
+                    <input type="text" id="username" name="username" class="form-control" style="padding-left: 45px;" required placeholder="admin">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Clé de sécurité</label>
+                <div style="position: relative;">
+                    <i class="fa-solid fa-lock" style="position: absolute; top: 18px; left: 15px; color: var(--text-muted);"></i>
+                    <input type="password" id="password" name="password" class="form-control" style="padding-left: 45px;" required placeholder="••••••••">
+                </div>
+            </div>
+
+            <button type="submit" class="btn-primary mt-4">
+                <i class="fa-solid fa-right-to-bracket"></i> Accéder au système
+            </button>
+        </form>
+    </div>
+</div>
+
+</body>
+</html>

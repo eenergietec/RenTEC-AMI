@@ -1,0 +1,503 @@
+{% extends "base.html" %}
+
+{% block title %}STS Vending{% endblock %}
+
+{% block extra_head %}
+<style>
+    .token-display {
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 1.8rem;
+        letter-spacing: 3px;
+        background: linear-gradient(135deg, rgba(0, 224, 255, 0.15), rgba(0, 255, 136, 0.1));
+        color: var(--primary);
+        padding: 1.2rem;
+        border-radius: 12px;
+        text-align: center;
+        margin-top: 1rem;
+        border: 1px dashed var(--primary);
+        position: relative;
+    }
+    .btn-copy {
+        position: absolute; right: 0.8rem; top: 50%; transform: translateY(-50%);
+        background: rgba(0,224,255,0.2); border: none; color: var(--primary);
+        padding: 0.5rem 0.8rem; border-radius: 6px; cursor: pointer; font-size: 0.9rem;
+        transition: all 0.2s;
+    }
+    .btn-copy:hover { background: rgba(0,224,255,0.4); }
+    .meter-info-panel {
+        background: rgba(0,0,0,0.3); border-radius: 10px; padding: 1rem;
+        margin-bottom: 1rem; border: 1px solid var(--glass-border);
+        display: none;
+    }
+    .meter-info-panel .info-row {
+        display: flex; justify-content: space-between; padding: 0.3rem 0;
+        font-size: 0.85rem; border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .meter-info-panel .info-row:last-child { border-bottom: none; }
+    .preview-kwh {
+        background: linear-gradient(135deg, rgba(0,255,136,0.1), rgba(0,224,255,0.05));
+        border: 1px solid rgba(0,255,136,0.3); border-radius: 10px;
+        padding: 1rem; text-align: center; margin-bottom: 1rem; display: none;
+    }
+    .preview-kwh .kwh-value {
+        font-size: 2rem; font-weight: bold; color: var(--success);
+    }
+    .kpi-vending-bar {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 2rem;
+    }
+    .kpi-vending-card {
+        background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border);
+        border-radius: 10px; padding: 1rem; text-align: center;
+    }
+    .kpi-vending-card .kpi-val { font-size: 1.5rem; font-weight: bold; }
+    .kpi-vending-card .kpi-label { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.3rem; }
+    .status-badge {
+        display: inline-block; padding: 0.2rem 0.6rem; border-radius: 4px;
+        font-size: 0.7rem; font-weight: bold; text-transform: uppercase;
+    }
+    .status-COMPLETED { background: rgba(0,255,136,0.15); color: var(--success); }
+    .status-PENDING { background: rgba(255,165,0,0.15); color: orange; }
+    .status-FAILED { background: rgba(255,50,50,0.15); color: #f33; }
+    @keyframes fadeInUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    .result-animate { animation: fadeInUp 0.5s ease-out; }
+    @media print {
+        body, html { background: white !important; margin: 0; padding: 0; }
+        body.main-layout { display: block !important; background: white !important; }
+        .sidebar, .content-area, nav, header, footer { display: none !important; }
+        #receipt-area { display: block !important; position: absolute; top: 0; left: 0; width: 100%; background: white !important; z-index: 9999; }
+        @page { size: 80mm auto; margin: 2mm; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit">Module de Vente (STS Vending)</h1>
+</div>
+
+<!-- KPI Vending Bar -->
+<div class="kpi-vending-bar">
+    <div class="kpi-vending-card glass-panel">
+        <div class="kpi-val" style="color: var(--primary);" id="kpi-today-count">--</div>
+        <div class="kpi-label">Tokens Aujourd'hui</div>
+    </div>
+    <div class="kpi-vending-card glass-panel">
+        <div class="kpi-val" style="color: var(--success);" id="kpi-today-revenue">--</div>
+        <div class="kpi-label">Recettes Jour (FCFA)</div>
+    </div>
+    <div class="kpi-vending-card glass-panel">
+        <div class="kpi-val" style="color: var(--secondary);" id="kpi-month-count">--</div>
+        <div class="kpi-label">Tokens ce Mois</div>
+    </div>
+    <div class="kpi-vending-card glass-panel">
+        <div class="kpi-val" style="color: white;" id="kpi-month-revenue">--</div>
+        <div class="kpi-label">Recettes Mois (FCFA)</div>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 2fr; gap: 2rem;">
+    <!-- Vending Form -->
+    <div class="glass-panel" style="padding: 2rem; align-self: start;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);"><i class="fa-solid fa-bolt"></i> Générer un Jeton STS</h3>
+        
+        <form id="vending-form">
+            <div style="margin-bottom: 1rem;">
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.5rem;">{{ _('meter_number') }}</label>
+                <select id="meter_number" required style="width: 100%; padding: 0.8rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                    <option value="">-- Sélectionnez un compteur --</option>
+                    {% for m in meters %}
+                        <option value="{{ m.meter_number }}">{{ m.meter_number }} ({{ m.customer.name if m.customer else 'Non assigné' }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Meter Info Panel -->
+            <div id="meter-info-panel" class="meter-info-panel">
+                <div class="info-row"><span style="color: var(--text-muted);">Client</span><span id="info-customer" style="color: white; font-weight: bold;">--</span></div>
+                <div class="info-row"><span style="color: var(--text-muted);">Solde actuel</span><span id="info-balance" style="color: var(--success); font-weight: bold;">-- kWh</span></div>
+                <div class="info-row"><span style="color: var(--text-muted);">Statut</span><span id="info-status">--</span></div>
+                <div class="info-row"><span style="color: var(--text-muted);">Mode Facturation</span><span id="info-billing-mode" style="font-weight: bold;">--</span></div>
+                <div class="info-row"><span style="color: var(--text-muted);">Dernier achat</span><span id="info-last-purchase" style="color: var(--primary);">--</span></div>
+            </div>
+
+            <div style="margin-bottom: 1rem;">
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.5rem;">Montant (FCFA)</label>
+                <input type="number" id="amount" required min="100" step="100" value="1000" style="width: 100%; padding: 0.8rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+
+            <!-- Preview kWh -->
+            <div id="preview-kwh" class="preview-kwh">
+                <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Détail de la recharge</div>
+                
+                <div id="preview-breakdown" style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">
+                    <div style="display:flex; justify-content: space-between;"><span>Charges Fixes (Mois)</span><span id="pb-fixed" style="color:white;">-- F</span></div>
+                    <div style="display:flex; justify-content: space-between;"><span>Taxes (ORTN + Stat)</span><span id="pb-taxes" style="color:white;">-- F</span></div>
+                    <div style="display:flex; justify-content: space-between; font-weight: bold; margin-top: 0.2rem;"><span>Total TVA (19%)</span><span id="pb-tva" style="color:orange;">-- F</span></div>
+                </div>
+
+                <div style="font-size: 0.8rem; color: var(--text-muted);">Énergie estimée</div>
+                <div class="kwh-value" id="preview-value">-- kWh</div>
+                <div style="font-size: 0.75rem; color: var(--primary);" id="preview-tariff">Tarif : --</div>
+            </div>
+
+            <div style="margin-bottom: 1.5rem;">
+                <label style="display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem;">Mode de Paiement</label>
+                <select id="payment_method" style="width: 100%; padding: 0.8rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                    <option value="Cash">💵 Espèces (Cash)</option>
+                    <option value="Mobile Money">📱 Mobile Money (Airtel/Orange)</option>
+                    <option value="Card">💳 Carte Bancaire</option>
+                    <option value="Transfer">🏛️ Virement Bancaire</option>
+                </select>
+            </div>
+
+            <button type="submit" class="btn-primary" style="padding: 0.8rem; width: 100%;" id="btn-generate">
+                <i class="fa-solid fa-coins"></i> Valider l'Achat
+            </button>
+        </form>
+
+        <!-- Result Area -->
+        <div id="result-area" style="display: none; margin-top: 2rem;" class="result-animate">
+            <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem;">
+                <h4 style="color: var(--success); margin: 0;"><i class="fa-solid fa-check-circle"></i> Jeton Généré avec Succès</h4>
+                <span class="status-badge status-COMPLETED" id="tx-status">VALIDÉ</span>
+            </div>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">Crédit: <span id="res-kwh" style="color: white; font-weight: bold;"></span> kWh</p>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">Nouveau solde: <span id="res-balance" style="color: var(--success); font-weight: bold;"></span> kWh</p>
+            <div class="token-display" id="res-token">
+                <button class="btn-copy" onclick="copyToken()" title="Copier le token"><i class="fa-solid fa-copy"></i></button>
+            </div>
+            <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
+                <button class="btn-secondary" style="flex: 1; padding: 0.6rem;" onclick="printReceipt()">
+                    <i class="fa-solid fa-print"></i> Imprimer Reçu
+                </button>
+                <button class="btn-secondary" style="flex: 1; padding: 0.6rem;" onclick="window.location.reload()">
+                    <i class="fa-solid fa-rotate"></i> Nouvelle Vente
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transaction History -->
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem;">Historique des Transactions</h3>
+        <div class="table-container">
+            <table class="glass-table">
+                <thead>
+                    <tr>
+                        <th>Date & Heure</th>
+                        <th>Compteur</th>
+                        <th>Montant</th>
+                        <th>Énergie</th>
+                        <th>Mode</th>
+                        <th>Statut</th>
+                        <th>Jeton STS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in transactions %}
+                    <tr>
+                        <td style="font-size: 0.85rem; color: var(--text-muted);">{{ t.timestamp.strftime('%Y-%m-%d %H:%M') }}</td>
+                        <td style="font-family: monospace;">{{ t.meter.meter_number }}</td>
+                        <td style="font-weight: bold; color: var(--primary);">{{ "{:,.0f}".format(t.amount_paid) }} F</td>
+                        <td>{{ "%.2f"|format(t.credit_kwh) }} kWh</td>
+                        <td>
+                            <span style="font-size: 0.75rem; background: rgba(255,255,255,0.05); padding: 0.2rem 0.5rem; border-radius: 4px;">
+                                {{ t.payment_method }}
+                            </span>
+                        </td>
+                        <td><span class="status-badge status-{{ t.status or 'COMPLETED' }}">{{ t.status or 'VALIDÉ' }}</span></td>
+                        <td style="font-family: monospace; letter-spacing: 1px; color: var(--success); font-size: 0.85rem;">{{ t.sts_token }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="7" style="text-align: center; color: var(--text-muted);">Aucune transaction enregistrée.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Professional Receipt for Printing -->
+<div id="receipt-area" style="display: none; background: white; color: black;">
+    <div style="font-family: 'Consolas', 'Courier New', monospace; max-width: 320px; margin: 0 auto; padding: 10px; font-size: 12px; line-height: 1.6;">
+        <!-- Header -->
+        <div style="text-align: center; padding-bottom: 8px; border-bottom: 2px solid #000;">
+            <div style="font-size: 22px; font-weight: bold; letter-spacing: 2px;">⚡ RenTEC HES</div>
+            <div style="font-size: 9px; color: #555; margin: 2px 0;">Système National de Gestion d'Énergie</div>
+            <div style="font-size: 10px; font-weight: bold;">RÉPUBLIQUE DU NIGER</div>
+            <div style="font-size: 9px; color: #555;">NIF: RC/NIA/2024/B/001234</div>
+        </div>
+
+        <!-- Title -->
+        <div style="text-align: center; padding: 8px 0; border-bottom: 1px dashed #999;">
+            <div style="font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">Reçu d'Achat d'Énergie</div>
+            <div style="font-size: 10px; color: #666;" id="receipt-date"></div>
+            <div style="font-size: 9px; color: #888;" id="receipt-ref"></div>
+        </div>
+
+        <!-- Client Info -->
+        <div style="padding: 8px 0; border-bottom: 1px dashed #999;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+                <tr><td style="color: #666; padding: 2px 0;">N° Compteur</td><td style="text-align: right; font-weight: bold;" id="receipt-meter"></td></tr>
+                <tr><td style="color: #666; padding: 2px 0;">Client</td><td style="text-align: right; font-weight: bold;" id="receipt-client"></td></tr>
+                <tr><td style="color: #666; padding: 2px 0;">Mode Paiement</td><td style="text-align: right;" id="receipt-mode"></td></tr>
+            </table>
+        </div>
+
+        <!-- Transaction Details -->
+        <div style="padding: 8px 0; border-bottom: 1px dashed #999;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+                <tr>
+                    <td style="color: #666; padding: 2px 0;">Montant payé</td>
+                    <td style="text-align: right; font-weight: bold; font-size: 13px;" id="receipt-amount"></td>
+                </tr>
+                <tr>
+                    <td style="color: #666; padding: 2px 0;">Charges Fixes (Mois)</td>
+                    <td style="text-align: right;" id="receipt-fixed">-- F</td>
+                </tr>
+                <tr>
+                    <td style="color: #666; padding: 2px 0;">Taxes (ORTN + Stat)</td>
+                    <td style="text-align: right;" id="receipt-taxes">-- F</td>
+                </tr>
+                <tr>
+                    <td style="color: #666; padding: 2px 0;">Montant TVA (19%)</td>
+                    <td style="text-align: right;" id="receipt-tva">-- F</td>
+                </tr>
+                <tr style="border-top: 1px solid #eee;">
+                    <td style="color: #666; padding: 4px 0;">Détail Énergie</td>
+                    <td style="text-align: right;" id="receipt-energy-net">-- F</td>
+                </tr>
+                <tr>
+                    <td style="color: #666; padding: 2px 0;">Tarif appliqué</td>
+                    <td style="text-align: right;" id="receipt-tariff">--</td>
+                </tr>
+                <tr>
+                    <td style="color: #666; padding: 4px 0; font-weight: bold;">Énergie créditée</td>
+                    <td style="text-align: right; font-weight: bold; font-size: 14px; color: #006600;" id="receipt-kwh"></td>
+                </tr>
+            </table>
+        </div>
+
+        <!-- STS TOKEN (Main Feature) -->
+        <div style="padding: 12px 0; text-align: center;">
+            <div style="font-size: 9px; color: #666; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 4px;">Jeton STS (20 Chiffres)</div>
+            <div style="border: 3px solid #000; border-radius: 6px; padding: 10px; font-size: 18px; font-weight: bold; letter-spacing: 4px; word-spacing: 6px; background: #f8f8f8;" id="receipt-token"></div>
+            <div style="font-size: 8px; color: #888; margin-top: 4px;">Saisir ce code sur votre compteur prépayé</div>
+        </div>
+
+        <!-- Barcode-style line -->
+        <div style="text-align: center; padding: 4px 0; border-top: 1px dashed #999; border-bottom: 1px dashed #999;">
+            <div style="font-size: 8px; letter-spacing: 1px; color: #333;">|||||||||||||||||||||||||||||||||||||||||||||||||||</div>
+            <div style="font-size: 8px; color: #888;" id="receipt-barcode-ref"></div>
+        </div>
+
+        <!-- Footer -->
+        <div style="text-align: center; padding-top: 8px; font-size: 9px; color: #666;">
+            <div style="font-weight: bold;">Conservez ce reçu comme preuve d'achat</div>
+            <div style="margin-top: 4px;">Support Client: +227 20 XX XX XX</div>
+            <div>Email: support@rentec.ne</div>
+            <div style="margin-top: 4px;">www.rentec-hes.ne</div>
+            <div style="margin-top: 6px; font-size: 8px; color: #999;">Merci de votre confiance — RenTEC HES © 2026</div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // ======= VENDING KPIs =======
+    async function loadVendingStats() {
+        try {
+            const res = await fetch('/api/v1/vending/stats');
+            const json = await res.json();
+            if (json.status === 'success') {
+                const d = json.data;
+                const set = (id, val) => { const el = document.getElementById(id); if(el) el.innerText = val; };
+                set('kpi-today-count', d.today.count);
+                set('kpi-today-revenue', Number(d.today.revenue_fcfa).toLocaleString('fr-FR'));
+                set('kpi-month-count', d.month.count);
+                set('kpi-month-revenue', Number(d.month.revenue_fcfa).toLocaleString('fr-FR'));
+            }
+        } catch(e) { console.warn('Stats error:', e); }
+    }
+    loadVendingStats();
+
+    // ======= METER INFO =======
+    document.getElementById('meter_number').addEventListener('change', async function() {
+        const panel = document.getElementById('meter-info-panel');
+        const meterNum = this.value;
+        if (!meterNum) { panel.style.display = 'none'; return; }
+        
+        try {
+            const res = await fetch('/api/v1/vending/meter-info', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({meter_number: meterNum})
+            });
+            const json = await res.json();
+            if (json.status === 'success') {
+                const d = json.data;
+                document.getElementById('info-customer').innerText = d.customer_name;
+                document.getElementById('info-balance').innerText = d.balance_kwh + ' kWh';
+                document.getElementById('info-status').innerHTML = d.status === 'Connecté' 
+                    ? '<span class="badge-active">CONNECTÉ</span>' 
+                    : '<span class="badge-inactive">COUPÉ</span>';
+                
+                const modeEl = document.getElementById('info-billing-mode');
+                modeEl.innerText = d.billing_mode;
+                modeEl.style.color = d.billing_mode === 'Postpaid' ? 'orange' : 'var(--success)';
+
+                const btn = document.getElementById('btn-generate');
+                if (d.billing_mode === 'Postpaid') {
+                    btn.disabled = true;
+                    btn.style.opacity = '0.5';
+                    btn.innerHTML = '<i class="fa-solid fa-lock"></i> Recharge Bloquée (Mode Postpayé)';
+                } else {
+                    btn.disabled = false;
+                    btn.style.opacity = '1';
+                    btn.innerHTML = '<i class="fa-solid fa-coins"></i> Valider l\'Achat';
+                }
+
+                document.getElementById('info-last-purchase').innerText = d.last_purchase 
+                    ? `${d.last_purchase.date} — ${d.last_purchase.amount} F` 
+                    : 'Aucun';
+                panel.style.display = 'block';
+                if (d.billing_mode !== 'Postpaid') updatePreview();
+                else document.getElementById('preview-kwh').style.display = 'none';
+            }
+        } catch(e) { console.warn(e); }
+    });
+
+    // ======= KWH PREVIEW =======
+    let previewTimeout;
+    document.getElementById('amount').addEventListener('input', function() {
+        clearTimeout(previewTimeout);
+        previewTimeout = setTimeout(updatePreview, 300);
+    });
+
+    async function updatePreview() {
+        const meter = document.getElementById('meter_number').value;
+        const amount = parseFloat(document.getElementById('amount').value);
+        const previewEl = document.getElementById('preview-kwh');
+        
+        if (!meter || !amount || amount <= 0) { previewEl.style.display = 'none'; return; }
+        
+        try {
+            const res = await fetch('/api/v1/vending/preview', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({meter_number: meter, amount: amount})
+            });
+            const json = await res.json();
+            if (json.status === 'success') {
+                const d = json.data;
+                document.getElementById('preview-value').innerText = d.estimated_kwh + ' kWh';
+                document.getElementById('preview-tariff').innerText = `Tarif : ${d.tariff_name} (${d.tariff} F/kWh HT)`;
+                
+                if (d.breakdown) {
+                    document.getElementById('pb-fixed').innerText = d.breakdown.fixed_charges + ' F';
+                    document.getElementById('pb-taxes').innerText = (d.breakdown.ortn + d.breakdown.stat_tax) + ' F';
+                    document.getElementById('pb-tva').innerText = d.breakdown.tva + ' F';
+                }
+                
+                previewEl.style.display = 'block';
+            }
+        } catch(e) {}
+    }
+
+    // ======= VENDING FORM SUBMIT =======
+    document.getElementById('vending-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btn-generate');
+        const meter_number = document.getElementById('meter_number').value;
+        const amount = document.getElementById('amount').value;
+        const payment_method = document.getElementById('payment_method').value;
+
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Traitement...';
+        btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/v1/vending/recharge', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    meter_number: meter_number,
+                    amount: parseFloat(amount),
+                    payment_method: payment_method
+                })
+            });
+            
+            const data = await res.json();
+            if(data.status === 'success') {
+                const resultArea = document.getElementById('result-area');
+                resultArea.style.display = 'block';
+                resultArea.classList.add('result-animate');
+                document.getElementById('res-kwh').innerText = data.data.credit_kwh;
+                document.getElementById('res-balance').innerText = data.data.new_balance;
+                document.getElementById('res-token').childNodes[0].textContent = data.data.token + ' ';
+                
+                // Store for receipt
+                window._lastTx = {
+                    meter: meter_number,
+                    client: document.getElementById('info-customer')?.innerText || '--',
+                    amount: amount,
+                    kwh: data.data.credit_kwh,
+                    token: data.data.token,
+                    mode: payment_method,
+                    tariff: document.getElementById('preview-tariff')?.innerText || '--',
+                    breakdown: data.data.breakdown,
+                    date: new Date().toLocaleString('fr-FR')
+                };
+                
+                loadVendingStats(); // Refresh KPIs
+            } else {
+                alert('Erreur: ' + data.msg);
+            }
+        } catch (err) {
+            alert('Erreur réseau');
+        } finally {
+            btn.innerHTML = '<i class="fa-solid fa-coins"></i> Valider l\'Achat';
+            btn.disabled = false;
+        }
+    });
+
+    // ======= COPY TOKEN =======
+    function copyToken() {
+        const tokenText = document.getElementById('res-token').childNodes[0].textContent.trim();
+        navigator.clipboard.writeText(tokenText).then(() => {
+            const btn = document.querySelector('.btn-copy');
+            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+            setTimeout(() => { btn.innerHTML = '<i class="fa-solid fa-copy"></i>'; }, 2000);
+        });
+    }
+
+    // ======= PRINT RECEIPT =======
+    function printReceipt() {
+        const tx = window._lastTx;
+        if (!tx) return;
+        const ref = 'TXN-' + Date.now();
+        document.getElementById('receipt-date').innerText = tx.date;
+        document.getElementById('receipt-ref').innerText = 'Réf: ' + ref;
+        document.getElementById('receipt-meter').innerText = tx.meter;
+        document.getElementById('receipt-client').innerText = tx.client;
+        document.getElementById('receipt-amount').innerText = Number(tx.amount).toLocaleString('fr-FR') + ' FCFA';
+        document.getElementById('receipt-kwh').innerText = tx.kwh + ' kWh';
+        document.getElementById('receipt-mode').innerText = tx.mode;
+        document.getElementById('receipt-token').innerText = tx.token;
+        document.getElementById('receipt-tariff').innerText = tx.tariff;
+        
+        if (tx.breakdown) {
+            document.getElementById('receipt-fixed').innerText = tx.breakdown.fixed_charges + ' F';
+            document.getElementById('receipt-taxes').innerText = (tx.breakdown.ortn + tx.breakdown.stat_tax) + ' F';
+            document.getElementById('receipt-tva').innerText = tx.breakdown.tva + ' F';
+            document.getElementById('receipt-energy-net').innerText = tx.breakdown.energy_net + ' F';
+        }
+        
+        document.getElementById('receipt-barcode-ref').innerText = ref;
+        document.getElementById('receipt-area').style.display = 'block';
+        setTimeout(() => { window.print(); document.getElementById('receipt-area').style.display = 'none'; }, 100);
+    }
+</script>
+{% endblock %}

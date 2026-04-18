@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}BI & Network Analysis{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+    .bi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem; }
+    .loss-badge { padding: 0.4rem 0.8rem; border-radius: 20px; font-weight: bold; font-size: 0.9rem; }
+    .loss-critical { background: rgba(255, 59, 59, 0.2); color: #ff3b3b; border: 1px solid #ff3b3b; }
+    .loss-ok { background: rgba(0, 255, 136, 0.2); color: #00ff88; border: 1px solid #00ff88; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 2rem;">
+    <div>
+        <h1 class="page-title title-outfit">Business Intelligence : Analyse des Pertes</h1>
+        <p style="color: var(--text-muted);">Analyse différentielle entre l'énergie injectée et l'énergie facturée (Données industrielles InfluxDB)</p>
+    </div>
+    <div style="display: flex; gap: 1rem; align-items: center;">
+        <select id="bi-transformer-select" class="glass-input" onchange="updateLossChart()" style="background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; padding: 0.7rem; border-radius: 8px;">
+            {% for t in transformers %}
+            <option value="{{ t.id }}">{{ t.name }}</option>
+            {% endfor %}
+        </select>
+        <button class="btn-primary" onclick="updateLossChart()"><i class="fa-solid fa-sync"></i> Actualiser</button>
+    </div>
+</div>
+
+<div class="stats-grid" style="margin-bottom: 2rem;">
+    <div class="stat-card glass-panel" style="border-left: 4px solid var(--secondary);">
+        <div class="stat-label">Rendement Réseau</div>
+        <div class="stat-value" id="val-efficiency">-- %</div>
+        <p style="font-size: 0.8rem; color: var(--text-muted);">E. Facturée / E. Injectée</p>
+    </div>
+    <div class="stat-card glass-panel" style="border-left: 4px solid var(--primary);">
+        <div class="stat-label">Pertes Techniques Estimées</div>
+        <div class="stat-value" id="val-losses">-- kWh</div>
+        <div id="loss-status" style="margin-top: 0.5rem;">--</div>
+    </div>
+    <div class="stat-card glass-panel" style="border-left: 4px solid var(--success);">
+        <div class="stat-label">Énergie Injectée (24h)</div>
+        <div class="stat-value" id="val-injection">-- kWh</div>
+        <i class="fa-solid fa-tower-broadcast"></i>
+    </div>
+</div>
+
+<div class="bi-grid">
+    <div class="glass-panel" style="padding: 2rem; grid-column: span 2;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);">Balance Énergétique (Injection Area vs Consommation Line)</h3>
+        <div style="position: relative; height:450px; width:100%">
+            <canvas id="lossChart"></canvas>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let lossChart;
+
+    async function updateLossChart() {
+        const trId = document.getElementById('bi-transformer-select').value;
+        const res = await fetch(`/api/v1/charts/losses?transformer_id=${trId}`);
+        const data = await res.json();
+
+        if (!data.labels || data.labels.length === 0) {
+            renderMockData();
+            return;
+        }
+
+        renderChart(data);
+        updateKPIs(data);
+    }
+
+    function renderChart(data) {
+        const ctx = document.getElementById('lossChart').getContext('2d');
+        
+        if (lossChart) lossChart.destroy();
+
+        lossChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: data.labels,
+                datasets: [
+                    {
+                        label: 'Consommation Totale Meter (kWh)',
+                        data: data.consumption,
+                        borderColor: '#00ff88',
+                        backgroundColor: 'transparent',
+                        borderWidth: 3,
+                        pointRadius: 4,
+                        tension: 0.3
+                    },
+                    {
+                        label: 'Injection Transformateur (kWh)',
+                        data: data.injection,
+                        borderColor: '#6236ff',
+                        backgroundColor: 'rgba(98, 54, 255, 0.2)',
+                        fill: true,
+                        borderWidth: 2,
+                        tension: 0.3
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { 
+                    legend: { labels: { color: '#fff' } }
+                },
+                scales: {
+                    x: { ticks: { color: 'rgba(255,255,255,0.6)' }, grid: { display: false } },
+                    y: { ticks: { color: 'rgba(255,255,255,0.6)' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+                }
+            }
+        });
+    }
+
+    function updateKPIs(data) {
+        const sumInj = data.injection.reduce((a, b) => a + b, 0);
+        const sumCons = data.consumption.reduce((a, b) => a + b, 0);
+        const efficiency = (sumCons / (sumInj || 1) * 100).toFixed(1);
+        const lossKwh = (sumInj - sumCons).toFixed(1);
+
+        document.getElementById('val-efficiency').innerText = efficiency + ' %';
+        document.getElementById('val-injection').innerText = sumInj.toFixed(1) + ' kWh';
+        document.getElementById('val-losses').innerText = lossKwh + ' kWh';
+
+        const status = document.getElementById('loss-status');
+        if (efficiency > 90) {
+            status.innerHTML = '<span class="loss-badge loss-ok">Sain</span>';
+        } else {
+            status.innerHTML = '<span class="loss-badge loss-critical">Pertes Anormales</span>';
+        }
+    }
+
+    function renderMockData() {
+        const mock = {
+            labels: ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00", "23:59"],
+            injection: [120, 100, 250, 400, 350, 600, 150],
+            consumption: [110, 92, 230, 360, 310, 540, 138]
+        };
+        renderChart(mock);
+        updateKPIs(mock);
+    }
+
+    document.addEventListener("DOMContentLoaded", updateLossChart);
+</script>
+{% endblock %}

@@ -1,0 +1,361 @@
+{% extends "base.html" %}
+
+{% block title %}Gestion Clients{% endblock %}
+
+{% block extra_head %}
+<style>
+    .forms-layout {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2rem;
+        margin-bottom: 2rem;
+    }
+    form label { color: var(--text-muted); display: block; margin-bottom: 0.5rem; }
+    form input, form select { width: 100%; padding: 0.8rem; margin-bottom: 1rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px; }
+    
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+    .search-container {
+        display: flex;
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+    .search-container input {
+        flex: 1;
+        padding: 0.8rem 1rem;
+        background: rgba(0,0,0,0.4);
+        border: 1px solid var(--glass-border);
+        border-radius: 8px;
+        color: white;
+    }
+    
+    /* Modal Styles */
+    .modal-overlay {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0,0,0,0.7); display: none;
+        justify-content: center; align-items: center; z-index: 2000;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal-content {
+        background: rgba(15, 23, 42, 0.95);
+        border: 1px solid var(--glass-border);
+        padding: 2rem; border-radius: 12px; width: 400px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    
+    .meter-badge {
+        display: inline-flex;
+        align-items: center;
+        background: rgba(255,255,255,0.1);
+        color: var(--primary);
+        padding: 0.2rem 0.5rem;
+        border-radius: 4px;
+        margin-right: 0.5rem;
+        margin-bottom: 0.5rem;
+        font-size: 0.85rem;
+    }
+    .btn-unlink {
+        background: none; border: none; color: var(--danger);
+        cursor: pointer; margin-left: 0.5rem; padding: 0;
+        font-size: 0.8rem;
+    }
+    .btn-unlink:hover { color: #ffcccc; }
+    .action-btns button {
+        background: rgba(255,255,255,0.1); border: none;
+        color: white; padding: 0.4rem 0.6rem; border-radius: 4px;
+        cursor: pointer; margin-right: 0.3rem;
+    }
+    .action-btns button:hover { background: rgba(255,255,255,0.2); }
+    .action-btns .btn-del:hover { background: var(--danger); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: center;">
+    <h1 class="page-title title-outfit">Répertoire Commercial (CRM)</h1>
+    {% if session.get('region_id') %}
+        {% for r in regions %}
+            {% if r.id == session.get('region_id') %}
+                <span style="color: var(--primary); font-weight: bold;"><i class="fa-solid fa-location-dot"></i> {{ r.name }}</span>
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+</div>
+
+<!-- KPI Grid -->
+{% set total = clients|length %}
+{% set avec_compteur = clients | selectattr('meters') | list | length %}
+{% set sans_compteur = total - avec_compteur %}
+
+<div class="kpi-grid">
+    <div class="glass-panel" style="padding: 1.5rem; text-align: center;">
+        <h3 style="color: var(--text-muted); font-size: 0.9rem;">Total Abonnés</h3>
+        <div style="font-size: 2rem; font-weight: bold; color: var(--primary); margin-top: 0.5rem;">{{ total }}</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.5rem; text-align: center;">
+        <h3 style="color: var(--text-muted); font-size: 0.9rem;">Branchés (Actifs)</h3>
+        <div style="font-size: 2rem; font-weight: bold; color: var(--success); margin-top: 0.5rem;">{{ avec_compteur }}</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.5rem; text-align: center;">
+        <h3 style="color: var(--text-muted); font-size: 0.9rem;">En Attente Raccordement</h3>
+        <div style="font-size: 2rem; font-weight: bold; color: var(--warning); margin-top: 0.5rem;">{{ sans_compteur }}</div>
+    </div>
+</div>
+
+<div class="forms-layout">
+    <!-- Form: Add Customer -->
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);"><i class="fa-solid fa-user-plus"></i> Créer Nouveau Profil</h3>
+        <form action="{{ url_for('customers') }}" method="POST">
+            <label>Nom complet / Raison Sociale</label>
+            <input type="text" name="name" required placeholder="Ex: Entreprise S.A ou John Doe">
+            <label>Téléphone</label>
+            <input type="text" name="phone" placeholder="+227 xx xx xx xx">
+            <label>Adresse / Site</label>
+            <input type="text" name="address" placeholder="Quartier, Ville...">
+            <label>Classe Tarifaire</label>
+            <select name="tariff_id" required>
+                {% for t in tariffs %}
+                <option value="{{ t.id }}">{{ t.name }} ({{ t.price_kwh }} FCFA)</option>
+                {% endfor %}
+            </select>
+            
+            {% if not session.get('region_id') %}
+            <label><i class="fa-solid fa-location-dot"></i> Direction Régionale</label>
+            <select name="region_id" required>
+                {% for r in regions %}
+                <option value="{{ r.id }}">{{ r.name }}</option>
+                {% endfor %}
+            </select>
+            {% endif %}
+            
+            <button type="submit" class="btn-primary" style="padding: 0.8rem; width: 100%; margin-top: 1rem;"><i class="fa-solid fa-check"></i> Valider la Création</button>
+        </form>
+    </div>
+
+    <!-- Form: Assign Meter -->
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--secondary);"><i class="fa-solid fa-link"></i> Assigner un Compteur</h3>
+        <form action="{{ url_for('assign_meter') }}" method="POST">
+            <label>Sélectionner l'Abonné</label>
+            <select name="customer_id" required>
+                <option value="">-- Choisir un client --</option>
+                {% for client in clients %}
+                <option value="{{ client.id }}">
+                    {{ client.account_id or 'CUS-N/A' }} - {{ client.name }}
+                </option>
+                {% endfor %}
+            </select>
+
+            <label>Sélectionner le Compteur en Stock</label>
+            <select name="meter_id" required>
+                <option value="">-- Choisir un compteur --</option>
+                {% for compteur in compteurs_libres %}
+                <option value="{{ compteur.id }}">{{ compteur.meter_number }} {% if compteur.transformer %}({{ compteur.transformer.name }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: -0.5rem; margin-bottom: 1rem;">
+                <i>L'assignation liera définitivement l'historique de consommation à ce profil.</i>
+            </p>
+            <button type="submit" class="btn-primary" style="padding: 0.8rem; width: 100%;"><i class="fa-solid fa-satellite-dish"></i> Activer le Branchement</button>
+        </form>
+    </div>
+</div>
+
+<!-- Clients Table -->
+<div class="glass-panel" style="padding: 2rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+        <h3 class="title-outfit">Base de Données Clients</h3>
+        <div class="search-container" style="margin-bottom: 0; width: 300px; position: relative;">
+            <i class="fa-solid fa-search" style="position: absolute; left: 12px; top: 14px; color: var(--text-muted);"></i>
+            <input type="text" id="searchInput" placeholder="Chercher ID, Nom, Tel..." style="padding-left: 2.5rem; margin-bottom: 0;">
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="glass-table" id="customersTable">
+            <thead>
+                <tr>
+                    <th>N° COMPTE</th>
+                    <th>INFORMATIONS</th>
+                    <th>RÉGION</th>
+                    <th>TARIF APPLIQUÉ</th>
+                    <th>COMPTEURS ACTIFS</th>
+                    <th>ACTIONS</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for client in clients %}
+                <tr class="customer-row">
+                    <td style="font-family: monospace; font-size: 1.1rem; color: var(--secondary);">
+                        {{ client.account_id or 'N/A' }}
+                    </td>
+                    <td>
+                        <strong class="c-name">{{ client.name }}</strong><br>
+                        <span style="font-size: 0.85rem; color: var(--text-muted);"><i class="fa-solid fa-phone"></i> {{ client.phone or 'N/D' }}</span><br>
+                        <span style="font-size: 0.85rem; color: var(--text-muted);"><i class="fa-solid fa-map-pin"></i> {{ client.address or 'N/D' }}</span>
+                    </td>
+                    <td>
+                        {% if client.region_id %}
+                            {% for r in regions %}{% if r.id == client.region_id %}{{ r.name }}{% endif %}{% endfor %}
+                        {% else %}
+                            National
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if client.tariff %}
+                            <span style="background: rgba(255,255,255,0.1); padding: 0.3rem 0.6rem; border-radius: 4px;">{{ client.tariff.name }}</span>
+                        {% else %}
+                            Standard
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% for m in client.meters %}
+                            <div class="meter-badge">
+                                <i class="fa-solid fa-bolt" style="margin-right:0.3rem;"></i> {{ m.meter_number }}
+                                <button class="btn-unlink" data-meter-id="{{ m.id }}" data-meter-number="{{ m.meter_number }}" title="Désassigner"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        {% else %}
+                            <span style="color: var(--warning); font-style: italic; font-size: 0.85rem;">Aucun branchement</span>
+                        {% endfor %}
+                    </td>
+                    <td class="action-btns">
+                        <button class="btn-edit" 
+                            data-id="{{ client.id }}" 
+                            data-name="{{ client.name }}" 
+                            data-phone="{{ client.phone or '' }}" 
+                            data-address="{{ client.address or '' }}" 
+                            data-tariff="{% if client.tariff %}{{ client.tariff.id }}{% endif %}" 
+                            title="Modifier"><i class="fa-solid fa-pen"></i></button>
+                        <button class="btn-del" data-id="{{ client.id }}" data-name="{{ client.name }}" title="Supprimer"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% if not clients %}
+                <tr>
+                    <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">Aucun client enregistré pour cette région.</td>
+                </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal d'Édition -->
+<div class="modal-overlay" id="editModal">
+    <div class="modal-content">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem;">Modifier le Profil</h3>
+        <form id="editForm">
+            <input type="hidden" id="edit_id">
+            <label>Nom complet</label>
+            <input type="text" id="edit_name" required>
+            <label>Téléphone</label>
+            <input type="text" id="edit_phone">
+            <label>Adresse / Site</label>
+            <input type="text" id="edit_address">
+            <label>Tarif</label>
+            <select id="edit_tariff">
+                {% for t in tariffs %}
+                <option value="{{ t.id }}">{{ t.name }}</option>
+                {% endfor %}
+            </select>
+            
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button type="button" class="btn-primary" style="flex: 1; background: rgba(255,255,255,0.1);" onclick="closeEditModal()">Annuler</button>
+                <button type="submit" class="btn-primary" style="flex: 1;">Enregistrer</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Recherche dynamique
+    document.getElementById('searchInput').addEventListener('keyup', function(e) {
+        const term = e.target.value.toLowerCase();
+        const rows = document.querySelectorAll('.customer-row');
+        rows.forEach(row => {
+            const text = row.innerText.toLowerCase();
+            row.style.display = text.includes(term) ? '' : 'none';
+        });
+    });
+
+    // Unlink Meter
+    document.querySelectorAll('.btn-unlink').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const meterId = this.dataset.meterId;
+            const meterNumber = this.dataset.meterNumber;
+            if(confirm('Êtes-vous sûr de vouloir retirer le compteur ' + meterNumber + ' de ce client ?')) {
+                fetch('/api/v1/customers/unlink-meter', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ meter_id: meterId })
+                }).then(res => res.json())
+                  .then(data => {
+                      if(data.status === 'success') location.reload();
+                      else alert('Erreur : ' + data.msg);
+                  });
+            }
+        });
+    });
+
+    // Delete Customer
+    document.querySelectorAll('.btn-del').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const id = this.dataset.id;
+            const name = this.dataset.name;
+            if(confirm('Supprimer définitivement le client ' + name + ' ?')) {
+                fetch('/api/v1/customers/' + id, { method: 'DELETE' })
+                  .then(res => res.json())
+                  .then(data => {
+                      if(data.status === 'success') location.reload();
+                      else alert('Erreur : ' + data.msg);
+                  });
+            }
+        });
+    });
+
+    // Edit Modal
+    const modal = document.getElementById('editModal');
+    
+    document.querySelectorAll('.btn-edit').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('edit_id').value = this.dataset.id;
+            document.getElementById('edit_name').value = this.dataset.name;
+            document.getElementById('edit_phone').value = this.dataset.phone;
+            document.getElementById('edit_address').value = this.dataset.address;
+            if(this.dataset.tariff) document.getElementById('edit_tariff').value = this.dataset.tariff;
+            modal.classList.add('active');
+        });
+    });
+
+    function closeEditModal() {
+        modal.classList.remove('active');
+    }
+
+    document.getElementById('editForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const id = document.getElementById('edit_id').value;
+        const data = {
+            name: document.getElementById('edit_name').value,
+            phone: document.getElementById('edit_phone').value,
+            address: document.getElementById('edit_address').value,
+            tariff_id: document.getElementById('edit_tariff').value
+        };
+        fetch('/api/v1/customers/' + id, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(data)
+        }).then(res => res.json())
+          .then(res => {
+              if(res.status === 'success') location.reload();
+              else alert('Erreur : ' + res.msg);
+          });
+    });
+</script>
+{% endblock %}

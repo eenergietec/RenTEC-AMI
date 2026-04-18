@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+
+{% block title %}Gestion des Rôles{% endblock %}
+
+{% block extra_head %}
+<style>
+    form label { color: var(--text-muted); display: block; margin-bottom: 0.5rem; font-size: 0.9rem; }
+    form input, form select { width: 100%; padding: 0.8rem; margin-bottom: 1rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px; }
+    
+    .action-btns { display: flex; gap: 0.4rem; }
+    .action-btns button { background: rgba(255,255,255,0.1); border: none; color: white; padding: 0.4rem 0.6rem; border-radius: 4px; cursor: pointer; font-size: 0.85rem; }
+    .action-btns button:hover { background: rgba(255,255,255,0.2); }
+    .action-btns .btn-del:hover { background: var(--danger); }
+    
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 1000; }
+    .modal-overlay.active { display: flex; }
+    .modal-content { background: rgba(15, 23, 42, 0.95); border: 1px solid var(--glass-border); padding: 2rem; border-radius: 12px; width: 400px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+    
+    .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .kpi-card { background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1rem 1.2rem; text-align: center; }
+    .kpi-card .kpi-value { font-size: 1.8rem; font-weight: bold; color: white; }
+    .kpi-card .kpi-label { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.3rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit">Contrôle d'Accès et Utilisateurs (RBAC)</h1>
+    <p style="color: var(--text-muted);">Gestion centralisée des rôles de la plateforme HES</p>
+</div>
+
+<!-- KPI Strip -->
+<div class="kpi-strip">
+    <div class="kpi-card glass-panel" style="background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1rem 1.2rem; text-align: center;">
+        <div class="kpi-value" style="font-size: 1.8rem; font-weight: bold; color: white;">{{ users|length }}</div>
+        <div class="kpi-label" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.3rem;"><i class="fa-solid fa-users"></i> Total Utilisateurs</div>
+    </div>
+    <div class="kpi-card glass-panel" style="background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1rem 1.2rem; text-align: center;">
+        <div class="kpi-value" style="font-size: 1.8rem; font-weight: bold; color: var(--success);">{{ users|selectattr('role', 'equalto', 'admin')|list|length }}</div>
+        <div class="kpi-label" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.3rem;"><i class="fa-solid fa-crown"></i> Administrateurs</div>
+    </div>
+    <div class="kpi-card glass-panel" style="background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1rem 1.2rem; text-align: center;">
+        <div class="kpi-value" style="font-size: 1.8rem; font-weight: bold; color: #ffbf00;">{{ users|selectattr('role', 'equalto', 'cashier')|list|length }}</div>
+        <div class="kpi-label" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.3rem;"><i class="fa-solid fa-cash-register"></i> Caissiers</div>
+    </div>
+    <div class="kpi-card glass-panel" style="background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1rem 1.2rem; text-align: center;">
+        <div class="kpi-value" style="font-size: 1.8rem; font-weight: bold; color: var(--primary);">{{ users|selectattr('role', 'equalto', 'operator')|list|length }}</div>
+        <div class="kpi-label" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.3rem;"><i class="fa-solid fa-headset"></i> Opérateurs</div>
+    </div>
+</div>
+
+<!-- Formulaire de Création -->
+<div class="glass-panel" style="padding: 1.5rem; margin-bottom: 2.5rem;">
+    <h3 class="title-outfit" style="margin-bottom: 1rem; color: var(--primary);"><i class="fa-solid fa-user-plus"></i> Ajouter un personnel technique ou commercial</h3>
+    <form id="create-user-form" style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 180px;">
+            <label>Nom d'utilisateur</label>
+            <input type="text" id="username" required placeholder="Ex: caissier_djoss" style="margin-bottom: 0;">
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+            <label>Mot de Passe</label>
+            <input type="password" id="password" required placeholder="***" style="margin-bottom: 0;">
+        </div>
+        <div style="flex: 1; min-width: 180px;">
+            <label>Rôle (Privilège)</label>
+            <select id="role" required style="margin-bottom: 0; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; padding: 0.8rem; border-radius: 8px;">
+                <option value="operator">Opérateur Support</option>
+                <option value="cashier" selected>Caissier Vendeur</option>
+                <option value="admin">Administrateur Système (HES)</option>
+            </select>
+        </div>
+        <div style="flex: 1; min-width: 180px;">
+            <label>Région d'affectation</label>
+            <select id="region_id" style="margin-bottom: 0; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; padding: 0.8rem; border-radius: 8px;">
+                <option value="">🌍 National (Toutes régions)</option>
+                {% for r in regions %}
+                <option value="{{ r.id }}">{{ r.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn-primary" style="padding: 0.8rem 2rem; width: auto;" id="btn-create">
+            <i class="fa-solid fa-check"></i> Créer Compte
+        </button>
+    </form>
+</div>
+
+<!-- Table des Utilisateurs -->
+<div class="glass-panel">
+    <div class="table-container">
+        <table class="glass-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Utilisateur</th>
+                    <th>Niveau de Privilège</th>
+                    <th>Affectation Régionale</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr>
+                    <td style="font-family: monospace;">{{ u.id }}</td>
+                    <td style="font-weight: bold; color: var(--secondary);">{{ u.username }}</td>
+                    <td>
+                        {% if u.role == 'admin' %}
+                            <span class="status-badge" style="background: rgba(0,255,136,0.1); color: var(--success); padding: 0.2rem 0.5rem; border-radius: 4px;"><i class="fa-solid fa-crown"></i> Administrateur</span>
+                        {% elif u.role == 'cashier' %}
+                            <span class="status-badge" style="background: rgba(255,191,0,0.1); color: #ffbf00; padding: 0.2rem 0.5rem; border-radius: 4px;"><i class="fa-solid fa-cash-register"></i> Caissier</span>
+                        {% else %}
+                            <span class="status-badge" style="background: rgba(0,224,255,0.1); color: var(--primary); padding: 0.2rem 0.5rem; border-radius: 4px;"><i class="fa-solid fa-headset"></i> Opérateur</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if u.region_id %}
+                            {% for r in regions %}
+                                {% if r.id == u.region_id %}
+                                    <span style="background: rgba(255,255,255,0.1); padding: 0.3rem 0.6rem; border-radius: 4px;"><i class="fa-solid fa-map-marker-alt"></i> {{ r.name }}</span>
+                                {% endif %}
+                            {% endfor %}
+                        {% else %}
+                            <span style="color: var(--success); font-style: italic;">🌍 National</span>
+                        {% endif %}
+                    </td>
+                    <td class="action-btns">
+                        <button class="btn-reset-pw" data-id="{{ u.id }}" data-name="{{ u.username }}" title="Réinitialiser le Mot de Passe" style="background: rgba(255,255,255,0.1); border: none; color: white; padding: 0.4rem 0.6rem; border-radius: 4px; cursor: pointer;"><i class="fa-solid fa-key"></i></button>
+                        {% if u.username != 'admin' %}
+                        <button class="btn-del btn-del-user" data-id="{{ u.id }}" data-name="{{ u.username }}" title="Supprimer" style="background: rgba(255,255,255,0.1); border: none; color: white; padding: 0.4rem 0.6rem; border-radius: 4px; cursor: pointer;"><i class="fa-solid fa-trash"></i></button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Reset Password -->
+<div class="modal-overlay" id="resetModal">
+    <div class="modal-content">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem;"><i class="fa-solid fa-key"></i> Réinitialiser le Mot de Passe</h3>
+        <p style="color: var(--text-muted); margin-bottom: 1rem;">Utilisateur : <strong id="resetUserName" style="color: var(--secondary);"></strong></p>
+        <form id="resetForm">
+            <input type="hidden" id="reset_id">
+            <label>Nouveau Mot de Passe</label>
+            <input type="password" id="reset_pw" required placeholder="Min. 4 caractères">
+            <label>Confirmer le Mot de Passe</label>
+            <input type="password" id="reset_pw_confirm" required placeholder="Retaper le mot de passe">
+            
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button type="button" class="btn-primary" style="flex: 1; background: rgba(255,255,255,0.1);" onclick="closeResetModal()">Annuler</button>
+                <button type="submit" class="btn-primary" style="flex: 1;">Appliquer</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Create User
+    document.getElementById('create-user-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btn-create');
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Création...';
+        btn.disabled = true;
+
+        const payload = {
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value,
+            role: document.getElementById('role').value,
+            region_id: document.getElementById('region_id').value
+        };
+
+        try {
+            const res = await fetch('/api/v1/users/create', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            
+            if(res.ok && data.status === 'success') {
+                location.reload();
+            } else {
+                alert("Erreur: " + data.msg);
+            }
+        } catch(error) {
+            alert("Erreur de connexion...");
+        } finally {
+            btn.innerHTML = '<i class="fa-solid fa-check"></i> Créer Compte';
+            btn.disabled = false;
+        }
+    });
+
+    // Delete User
+    document.querySelectorAll('.btn-del-user').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const id = this.dataset.id;
+            const name = this.dataset.name;
+            if(confirm(`Supprimer définitivement l'utilisateur ${name} ? Cette action est irréversible.`)) {
+                fetch('/api/v1/users/' + id, { method: 'DELETE' })
+                  .then(res => res.json())
+                  .then(data => {
+                      if(data.status === 'success') location.reload();
+                      else alert('Erreur : ' + data.msg);
+                  });
+            }
+        });
+    });
+
+    // Reset Password Modal
+    const resetModal = document.getElementById('resetModal');
+    document.querySelectorAll('.btn-reset-pw').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('reset_id').value = this.dataset.id;
+            document.getElementById('resetUserName').innerText = this.dataset.name;
+            document.getElementById('reset_pw').value = '';
+            document.getElementById('reset_pw_confirm').value = '';
+            resetModal.classList.add('active');
+        });
+    });
+
+    function closeResetModal() { resetModal.classList.remove('active'); }
+
+    document.getElementById('resetForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const pw = document.getElementById('reset_pw').value;
+        const confirm = document.getElementById('reset_pw_confirm').value;
+        
+        if(pw !== confirm) { alert('Les mots de passe ne correspondent pas !'); return; }
+        
+        const id = document.getElementById('reset_id').value;
+        fetch('/api/v1/users/' + id + '/reset-password', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ new_password: pw })
+        }).then(res => res.json())
+          .then(data => {
+              if(data.status === 'success') { alert('✅ ' + data.msg); closeResetModal(); }
+              else alert('Erreur : ' + data.msg);
+          });
+    });
+</script>
+{% endblock %}

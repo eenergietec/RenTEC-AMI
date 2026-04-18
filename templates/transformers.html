@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+
+{% block title %}Postes Source (Transformers){% endblock %}
+
+{% block extra_head %}
+<style>
+    .page-header { margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem; }
+    
+    .forms-layout { display: grid; grid-template-columns: 1fr; gap: 2rem; margin-bottom: 2rem; }
+    form label { color: var(--text-muted); display: block; margin-bottom: 0.5rem; font-size: 0.9rem; }
+    form input, form select { width: 100%; padding: 0.8rem; margin-bottom: 1rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px; }
+    
+    .search-container { display: flex; gap: 1rem; margin-bottom: 1.5rem; width: 300px; position: relative; }
+    .search-container input { flex: 1; padding: 0.8rem 1rem 0.8rem 2.5rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); border-radius: 8px; color: white; width: 100%; }
+    .search-container i { position: absolute; margin: 12px; color: var(--text-muted); }
+
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 1000; }
+    .modal-overlay.active { display: flex; }
+    .modal-content { background: rgba(15, 23, 42, 0.95); border: 1px solid var(--glass-border); padding: 2rem; border-radius: 12px; width: 400px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+    
+    .action-btns button { background: rgba(255,255,255,0.1); border: none; color: white; padding: 0.4rem 0.6rem; border-radius: 4px; cursor: pointer; margin-right: 0.3rem; }
+    .action-btns button:hover { background: rgba(255,255,255,0.2); }
+    .action-btns .btn-del:hover { background: var(--danger); }
+    
+    .meter-list { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.1); max-height: 150px; overflow-y: auto; }
+    .meter-item { display: flex; justify-content: space-between; align-items: center; padding: 0.3rem 0; font-size: 0.85rem; }
+    .btn-unlink { background: none; border: none; color: var(--warning); cursor: pointer; font-size: 0.8rem; }
+    .btn-unlink:hover { color: #ffcccc; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title title-outfit">Analyse Line Loss & Transformateurs</h1>
+        <p style="color: var(--text-muted);">Cartographie du réseau et gestion des postes sources.</p>
+    </div>
+    {% if session.get('region_id') %}
+        {% for r in regions %}
+            {% if r.id == session.get('region_id') %}
+                <span style="color: var(--primary); font-weight: bold;"><i class="fa-solid fa-location-dot"></i> {{ r.name }}</span>
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+</div>
+
+<div class="forms-layout">
+    <div class="glass-panel" style="padding: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h3 class="title-outfit" style="color: var(--secondary);"><i class="fa-solid fa-tower-observation"></i> Déclarer un nouveau Transformateur</h3>
+            <div class="search-container" style="margin-bottom: 0;">
+                <i class="fa-solid fa-search"></i>
+                <input type="text" id="searchInput" placeholder="Chercher un poste...">
+            </div>
+        </div>
+        
+        <form id="create-transformer-form" style="display: flex; gap: 1rem; align-items: flex-end;">
+            <div style="flex-grow: 1;">
+                <label>Nom de Zone / Poste</label>
+                <input type="text" id="name" required placeholder="Ex: Poste Marché Central" style="margin-bottom: 0;">
+            </div>
+            <div style="flex-grow: 1;">
+                <label>Lat</label>
+                <input type="number" step="any" id="lat" placeholder="13.52" style="margin-bottom: 0;">
+            </div>
+            <div style="flex-grow: 1;">
+                <label>Lng</label>
+                <input type="number" step="any" id="lng" placeholder="2.11" style="margin-bottom: 0;">
+            </div>
+            <div style="flex-grow: 1;">
+                <label>Position / Quartier</label>
+                <input type="text" id="loc" placeholder="Ex: Grand Marché, Niamey" style="margin-bottom: 0;">
+            </div>
+            <div style="width: 120px;">
+                <label>Capacité (kVA)</label>
+                <input type="number" id="capa" required value="160" min="0" style="margin-bottom: 0;">
+            </div>
+            
+            {% if not session.get('region_id') %}
+            <div style="flex-grow: 1;">
+                <label>Région Niger</label>
+                <select id="region_id" required style="margin-bottom: 0;">
+                    <option value="">-- Choisir Région --</option>
+                    {% for r in regions %}
+                    <option value="{{ r.id }}">{{ r.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% else %}
+            <input type="hidden" id="region_id" value="{{ session.get('region_id') }}">
+            {% endif %}
+            
+            <button type="submit" class="btn-primary" style="padding: 0.8rem 2rem; width: auto;" id="btn-create">Ajouter</button>
+        </form>
+    </div>
+</div>
+
+<div class="kpi-grid" id="transformersGrid">
+    {% for t in transformers %}
+    <div class="glass-panel tx-card" style="padding: 1.5rem;" data-id="{{ t.id }}" data-name="{{ t.name | lower }}" data-loc="{{ t.location | lower }}">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <h3 class="title-outfit" style="color: var(--primary);">{{ t.name }}</h3>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <div id="status-{{ t.id }}" class="badge-active" style="display:none; font-size: 0.7rem; padding: 0.2rem 0.4rem;">NORMAL</div>
+                <div class="action-btns" style="display: flex;">
+                    <button class="btn-edit-tx" data-id="{{ t.id }}" data-name="{{ t.name }}" data-loc="{{ t.location }}" data-capa="{{ t.capacity_kva }}" data-lat="{{ t.latitude or '' }}" data-lng="{{ t.longitude or '' }}" title="Modifier"><i class="fa-solid fa-pen"></i></button>
+                    <button class="btn-del btn-del-tx" data-id="{{ t.id }}" data-name="{{ t.name }}" title="Supprimer"><i class="fa-solid fa-trash"></i></button>
+                </div>
+            </div>
+        </div>
+        <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+            <i class="fa-solid fa-location-dot"></i> {{ t.location }} ({{ t.capacity_kva }} kVA)
+        </p>
+        <p style="font-size: 0.8rem; color: var(--primary); margin-bottom: 1rem;">
+            {% if t.latitude and t.longitude %}
+            <i class="fa-solid fa-location-crosshairs"></i> {{ t.latitude }}, {{ t.longitude }}
+            {% else %}
+            <span style="color: var(--text-muted);"><i class="fa-solid fa-location-crosshairs"></i> Pas de GPS</span>
+            {% endif %}
+            {% if not session.get('region_id') %}
+             | <i class="fa-solid fa-map"></i> {% for r in regions %}{% if r.id == t.region_id %}{{ r.name }}{% endif %}{% endfor %}
+            {% endif %}
+        </p>
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem; background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 12px;">
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Injection (kWh)</div>
+                <div id="input-{{ t.id }}" style="font-weight: bold; color: white;">--</div>
+            </div>
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Vendu (kWh)</div>
+                <div id="sold-{{ t.id }}" style="font-weight: bold; color: var(--primary);">--</div>
+            </div>
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Pertes (kWh)</div>
+                <div id="losses-{{ t.id }}" style="font-weight: bold; color: var(--danger);">--</div>
+            </div>
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Ratio Perte</div>
+                <div id="pct-{{ t.id }}" style="font-weight: bold; color: var(--success);">--</div>
+            </div>
+        </div>
+
+        <form class="assign-form" data-id="{{ t.id }}" style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
+            <input type="text" placeholder="Associer Compteur..." required class="meter-input" style="flex-grow: 1; padding: 0.5rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px; margin-bottom:0;">
+            <button type="submit" class="btn-secondary" style="padding: 0.5rem;"><i class="fa-solid fa-link"></i></button>
+        </form>
+
+        <div class="meter-list">
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Compteurs attachés ({{ t.meters|length }})</div>
+            {% for m in t.meters %}
+            <div class="meter-item">
+                <span><i class="fa-solid fa-bolt" style="color:var(--primary);"></i> {{ m.meter_number }}</span>
+                <button class="btn-unlink meter-unlink-btn" data-meter-id="{{ m.id }}" data-meter-number="{{ m.meter_number }}" title="Détacher du transformateur"><i class="fa-solid fa-link-slash"></i></button>
+            </div>
+            {% else %}
+            <div style="font-size: 0.8rem; color: var(--text-muted); font-style: italic;">Aucun compteur rattaché.</div>
+            {% endfor %}
+        </div>
+    </div>
+    {% else %}
+    <div style="color: var(--text-muted); padding: 1rem; width: 100%;">Aucun transformateur déployé sur ce segment.</div>
+    {% endfor %}
+</div>
+
+<!-- Modal d'Édition Transformateur -->
+<div class="modal-overlay" id="editModal">
+    <div class="modal-content">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem;">Modifier le Poste</h3>
+        <form id="editForm">
+            <input type="hidden" id="edit_id">
+            <label>Nom du Poste</label>
+            <input type="text" id="edit_name" required>
+            <label>Emplacement</label>
+            <input type="text" id="edit_loc">
+            <label>Capacité (kVA)</label>
+            <input type="number" id="edit_capa" required min="0">
+            <label>Latitude</label>
+            <input type="number" step="any" id="edit_lat">
+            <label>Longitude</label>
+            <input type="number" step="any" id="edit_lng">
+            
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button type="button" class="btn-primary" style="flex: 1; background: rgba(255,255,255,0.1);" onclick="closeEditModal()">Annuler</button>
+                <button type="submit" class="btn-primary" style="flex: 1;">Enregistrer</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Fetch and Display Line Loss Data
+    const loadLineLoss = async () => {
+        try {
+            const res = await fetch('/api/v1/analytics/lineloss');
+            const data = await res.json();
+            data.forEach(t => {
+                const inputEl = document.getElementById(`input-${t.id}`);
+                const soldEl = document.getElementById(`sold-${t.id}`);
+                const lossesEl = document.getElementById(`losses-${t.id}`);
+                const pctEl = document.getElementById(`pct-${t.id}`);
+                const statusEl = document.getElementById(`status-${t.id}`);
+
+                if (inputEl) {
+                    inputEl.innerText = t.input + " kWh";
+                    soldEl.innerText = t.sold + " kWh";
+                    lossesEl.innerText = t.losses + " kWh";
+                    pctEl.innerText = t.loss_pct + "%";
+                    
+                    statusEl.innerText = t.status;
+                    statusEl.style.display = 'block';
+                    
+                    if(t.status === 'CRITICAL') { statusEl.style.background = 'var(--danger)'; statusEl.style.color = 'white'; }
+                    else if(t.status === 'WARNING') { statusEl.style.background = 'orange'; statusEl.style.color = 'black'; }
+                    else { statusEl.style.background = 'var(--success)'; statusEl.style.color = 'white'; }
+                }
+            });
+        } catch(e) { console.error(e); }
+    };
+
+    document.addEventListener("DOMContentLoaded", loadLineLoss);
+
+    // Recherche dynamique
+    document.getElementById('searchInput').addEventListener('keyup', function(e) {
+        const term = e.target.value.toLowerCase();
+        document.querySelectorAll('.tx-card').forEach(card => {
+            const name = card.dataset.name;
+            const loc = card.dataset.loc;
+            if(name.includes(term) || loc.includes(term)) {
+                card.style.display = '';
+            } else {
+                card.style.display = 'none';
+            }
+        });
+    });
+
+    // Add Transformer
+    document.getElementById('create-transformer-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            name: document.getElementById('name').value,
+            location: document.getElementById('loc').value,
+            capacity_kva: document.getElementById('capa').value,
+            region_id: document.getElementById('region_id') ? document.getElementById('region_id').value : null,
+            latitude: document.getElementById('lat').value || null,
+            longitude: document.getElementById('lng').value || null
+        };
+        try {
+            const res = await fetch('/api/v1/transformers/add', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if(data.status === 'success') location.reload();
+            else alert("Erreur : " + data.msg);
+        } catch(error) { alert("Erreur réseau"); }
+    });
+
+    // Assign Meter
+    document.querySelectorAll('.assign-form').forEach(form => {
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const tid = form.getAttribute('data-id');
+            const meterNum = form.querySelector('.meter-input').value;
+            try {
+                const res = await fetch('/api/v1/transformers/assign', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ meter_number: meterNum, transformer_id: tid })
+                });
+                const data = await res.json();
+                if(data.status === 'success') location.reload();
+                else alert("Erreur : " + data.msg);
+            } catch(error) { alert('Erreur.'); }
+        });
+    });
+
+    // Unlink Meter from TX
+    document.querySelectorAll('.meter-unlink-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const meterId = this.dataset.meterId;
+            const meterNumber = this.dataset.meterNumber;
+            if(confirm(`Détacher le compteur ${meterNumber} de ce poste source ?`)) {
+                fetch('/api/v1/transformers/unlink', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ meter_id: meterId })
+                }).then(res => res.json())
+                  .then(data => {
+                      if(data.status === 'success') location.reload();
+                      else alert('Erreur : ' + data.msg);
+                  });
+            }
+        });
+    });
+
+    // Delete Transformer
+    document.querySelectorAll('.btn-del-tx').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const id = this.dataset.id;
+            const name = this.dataset.name;
+            if(confirm(`Supprimer définitivement le Poste Source ${name} ?`)) {
+                fetch('/api/v1/transformers/' + id, { method: 'DELETE' })
+                  .then(res => res.json())
+                  .then(data => {
+                      if(data.status === 'success') location.reload();
+                      else alert('Erreur : ' + data.msg);
+                  });
+            }
+        });
+    });
+
+    // Edit Transformer Modal
+    const modal = document.getElementById('editModal');
+    document.querySelectorAll('.btn-edit-tx').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('edit_id').value = this.dataset.id;
+            document.getElementById('edit_name').value = this.dataset.name;
+            document.getElementById('edit_loc').value = this.dataset.loc;
+            document.getElementById('edit_capa').value = this.dataset.capa;
+            document.getElementById('edit_lat').value = this.dataset.lat || "";
+            document.getElementById('edit_lng').value = this.dataset.lng || "";
+            modal.classList.add('active');
+        });
+    });
+
+    function closeEditModal() { modal.classList.remove('active'); }
+
+    document.getElementById('editForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const id = document.getElementById('edit_id').value;
+        const data = {
+            name: document.getElementById('edit_name').value,
+            location: document.getElementById('edit_loc').value,
+            capacity_kva: document.getElementById('edit_capa').value,
+            latitude: document.getElementById('edit_lat').value || null,
+            longitude: document.getElementById('edit_lng').value || null
+        };
+        fetch('/api/v1/transformers/' + id, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(data)
+        }).then(res => res.json())
+          .then(res => {
+              if(res.status === 'success') location.reload();
+              else alert('Erreur : ' + res.msg);
+          });
+    });
+</script>
+{% endblock %}

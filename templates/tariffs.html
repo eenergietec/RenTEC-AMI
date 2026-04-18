@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}Tarification NIGELEC{% endblock %}
+
+{% block extra_head %}
+<style>
+    .badge-bt { background: rgba(0,224,255,0.15); color: var(--primary); padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.7rem; font-weight: bold; }
+    .badge-mt { background: rgba(255,165,0,0.15); color: orange; padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.7rem; font-weight: bold; }
+    .tier-bar { display: flex; gap: 0; margin-top: 0.4rem; border-radius: 6px; overflow: hidden; height: 24px; }
+    .tier-segment { display: flex; align-items: center; justify-content: center; font-size: 0.65rem; font-weight: bold; color: white; min-width: 60px; }
+    .tier-1 { background: rgba(0,200,100,0.6); }
+    .tier-2 { background: rgba(255,180,0,0.6); }
+    .tier-3 { background: rgba(255,80,80,0.6); }
+    .nigelec-badge { display: inline-flex; align-items: center; gap: 0.3rem; background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); color: var(--success); padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.65rem; font-weight: bold; }
+    .kpi-tarif-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 2rem; }
+    .kpi-tarif-card { text-align: center; }
+    .kpi-tarif-card .val { font-size: 1.5rem; font-weight: bold; }
+    .kpi-tarif-card .lbl { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem; }
+    .tariff-desc { font-size: 0.8rem; color: var(--text-muted); max-width: 200px; }
+    .btn-delete { background: rgba(255,50,50,0.2); border: 1px solid rgba(255,50,50,0.3); color: #f55; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-size: 0.75rem; }
+    .btn-delete:hover { background: rgba(255,50,50,0.4); }
+    .btn-delete:disabled { opacity: 0.3; cursor: not-allowed; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit">Tarification NIGELEC</h1>
+    <p style="color: var(--text-muted);">Grille tarifaire officielle — Décret N° 2017-796/PRN/ME, République du Niger</p>
+</div>
+
+<!-- KPI Bar -->
+<div class="kpi-tarif-bar">
+    <div class="kpi-tarif-card glass-panel" style="padding: 1rem;">
+        <div class="val" style="color: var(--primary);">{{ tariffs|length }}</div>
+        <div class="lbl">Classes Tarifaires</div>
+    </div>
+    <div class="kpi-tarif-card glass-panel" style="padding: 1rem;">
+        <div class="val" style="color: var(--success);">{{ tariffs|selectattr('category', 'equalto', 'BT')|list|length }}</div>
+        <div class="lbl">Basse Tension (BT)</div>
+    </div>
+    <div class="kpi-tarif-card glass-panel" style="padding: 1rem;">
+        <div class="val" style="color: orange;">{{ tariffs|selectattr('category', 'equalto', 'MT')|list|length }}</div>
+        <div class="lbl">Moyenne Tension (MT)</div>
+    </div>
+    <div class="kpi-tarif-card glass-panel" style="padding: 1rem;">
+        {% set total_clients = [] %}
+        {% for t in tariffs %}{% if t.customers %}{% for _ in t.customers %}{% if total_clients.append(1) %}{% endif %}{% endfor %}{% endif %}{% endfor %}
+        <div class="val" style="color: white;">{{ total_clients|length }}</div>
+        <div class="lbl">Clients Tarifés</div>
+    </div>
+</div>
+
+<!-- Create Form -->
+<div class="glass-panel" style="padding: 1.5rem; margin-bottom: 2rem;">
+    <h3 class="title-outfit" style="margin-bottom: 1rem; color: var(--secondary);"><i class="fa-solid fa-plus-circle"></i> Créer une Classe Tarifaire Personnalisée</h3>
+    <form id="create-tariff-form">
+        <div style="display: grid; grid-template-columns: 2fr 1.2fr 1.2fr 1.2fr 1.2fr 1.2fr 1.2fr; gap: 0.8rem; align-items: end;">
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.75rem;">Nom de la classe</label>
+                <input type="text" id="t-name" required placeholder="ex: Industriel Premium" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.75rem;">Catégorie</label>
+                <select id="t-category" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                    <option value="BT">Basse Tension (BT)</option>
+                    <option value="MT">Moyenne Tension (MT)</option>
+                </select>
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.75rem;">Prix kWh (F)</label>
+                <input type="number" step="0.01" id="t-price" required placeholder="88.00" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.75rem;">Prime (F)</label>
+                <input type="number" id="t-prime" value="0" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.75rem;">Habitat (F)</label>
+                <input type="number" id="t-habitat" value="0" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.75rem;">Exempt. TVA</label>
+                <input type="number" id="t-tva-exemption" value="150" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <button type="submit" class="btn-primary" style="padding: 0.7rem; width: 100%; background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); border: none;">
+                    <i class="fa-solid fa-plus-circle"></i> CRÉER
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<!-- Tariffs Table -->
+<div class="glass-panel" style="padding: 2rem;">
+    <h3 class="title-outfit" style="margin-bottom: 1.5rem;">Grille Tarifaire en Vigueur</h3>
+    <div class="table-container">
+        <table class="glass-table">
+            <thead>
+                <tr>
+                    <th>Classe Tarifaire</th>
+                    <th>Type</th>
+                    <th>Prix Base</th>
+                    <th>Charges Fixes</th>
+                    <th>Exemption TVA</th>
+                    <th>Tranches</th>
+                    <th>Clients</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in tariffs %}
+                <tr>
+                    <td>
+                        <div style="font-weight: bold; color: var(--primary);">{{ t.name }}</div>
+                        <div class="tariff-desc">{{ t.description or '' }}</div>
+                        {% if t.is_system %}<span class="nigelec-badge"><i class="fa-solid fa-shield-halved"></i> NIGELEC</span>{% endif %}
+                    </td>
+                    <td><span class="badge-{{ t.category|lower }}">{{ t.category }}</span></td>
+                    <td style="font-weight: bold; font-size: 1.1rem;">{{ "%.2f"|format(t.price_kwh) }} F</td>
+                    <td>
+                        <div style="font-size: 0.85rem;">Prime: <span style="color: white; font-weight: bold;">{{ "{:,.0f}".format(t.prime_charge) }} F</span></div>
+                        <div style="font-size: 0.85rem;">Habit: <span style="color: white; font-weight: bold;">{{ "{:,.0f}".format(t.habitat_charge) }} F</span></div>
+                    </td>
+                    <td>
+                        <span style="color: var(--primary); font-weight: bold;">{{ t.tva_exemption_kwh|int }} kWh</span>
+                        <div style="font-size: 0.65rem; color: var(--text-muted);">TVA (19%) au-delà</div>
+                    </td>
+                    <td>
+                        {% if t.tiers %}
+                        <div class="tier-bar">
+                            {% for tier in t.tiers %}
+                            <div class="tier-segment tier-{{ loop.index }}" title="{{ tier.min_kwh }}-{{ tier.max_kwh or '∞' }} kWh → {{ tier.price_kwh }} F">
+                                {{ tier.price_kwh }}F
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <div style="font-size: 0.65rem; color: var(--text-muted); margin-top: 0.2rem;">
+                            {% for tier in t.tiers %}
+                            {{ tier.min_kwh|int }}-{{ tier.max_kwh|int if tier.max_kwh else '∞' }}: {{ tier.price_kwh }}F{% if not loop.last %} | {% endif %}
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <span style="color: var(--text-muted); font-size: 0.8rem;">Tarif unique</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center;">
+                        <span style="font-weight: bold; color: white;">{{ t.customers|length }}</span>
+                    </td>
+                    <td>
+                        {% if not t.is_system %}
+                        <button class="btn-delete" onclick='deleteTariff({{ t.id }}, {{ t.name|tojson }})'>
+                            <i class="fa-solid fa-trash"></i> Supprimer
+                        </button>
+                        {% else %}
+                        <button class="btn-delete" disabled title="Tarif officiel NIGELEC">
+                            <i class="fa-solid fa-lock"></i> Protégé
+                        </button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Aucun tarif configuré.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Create Tariff
+    document.getElementById('create-tariff-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            name: document.getElementById('t-name').value,
+            price_kwh: document.getElementById('t-price').value,
+            category: document.getElementById('t-category').value,
+            prime_charge: document.getElementById('t-prime').value || 0,
+            habitat_charge: document.getElementById('t-habitat').value || 0,
+            tva_exemption_kwh: document.getElementById('t-tva-exemption').value || 0
+        };
+        try {
+            const res = await fetch('/api/v1/tariffs/add', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (res.ok) { location.reload(); }
+            else { alert('Erreur: ' + (data.msg || 'Création impossible')); }
+        } catch(err) { alert('Erreur réseau'); }
+    });
+
+    // Delete Tariff
+    async function deleteTariff(id, name) {
+        if (!confirm(`Supprimer le tarif "${name}" ?`)) return;
+        try {
+            const res = await fetch(`/api/v1/tariffs/${id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (res.ok) { location.reload(); }
+            else { alert('Erreur: ' + data.msg); }
+        } catch(err) { alert('Erreur réseau'); }
+    }
+</script>
+{% endblock %}

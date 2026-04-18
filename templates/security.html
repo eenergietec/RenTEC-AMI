@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block title %}Centre de Sécurité{% endblock %}
+
+{% block extra_head %}
+<style>
+    .security-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; margin-top: 2rem; }
+    .log-item { display: flex; gap: 1rem; padding: 0.8rem; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 0.9rem; }
+    .log-item:hover { background: rgba(255,255,255,0.02); }
+    .badge-action { padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; background: rgba(0,224,255,0.1); color: var(--primary); }
+    .key-card { background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; border: 1px solid var(--glass-border); margin-bottom: 1rem; }
+    .token-display { font-family: monospace; background: #000; padding: 0.5rem; border-radius: 4px; font-size: 0.85rem; color: #00ff00; word-break: break-all; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit"><i class="fa-solid fa-shield-halved"></i> {{ _('nav_security') }}</h1>
+    <p style="color: var(--text-muted);">Gestion des accès API et audit complet des actions système.</p>
+</div>
+
+<div class="security-grid">
+    <!-- API KEYS SECTION -->
+    <div>
+        <div class="glass-panel" style="padding: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+                <h3 class="title-outfit" style="color: var(--primary); margin: 0;">{{ _('api_keys') }}</h3>
+                <button class="btn-primary" onclick="document.getElementById('addKeyModal').style.display='flex'">
+                    <i class="fa-solid fa-plus"></i>
+                </button>
+            </div>
+            
+            <div id="keys-list">
+                {% for k in api_keys %}
+                <div class="key-card">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+                        <strong>{{ k.partner_name }}</strong>
+                        <span style="font-size: 0.75rem; color: var(--success);">ACTIF</span>
+                    </div>
+                    <div class="token-display">Bearer {{ k.token }}</div>
+                    <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.5rem;">Créée le: {{ k.created_at.strftime('%d/%m/%Y') }}</div>
+                </div>
+                {% else %}
+                <p style="text-align: center; color: var(--text-muted);">Aucune clé API configurée.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- AUDIT LOG SECTION -->
+    <div>
+        <div class="glass-panel" style="padding: 1.5rem;">
+            <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--secondary);">Journal d'Audit Récent</h3>
+            <div class="audit-container">
+                {% for log in audit_logs %}
+                <div class="log-item">
+                    <div style="min-width: 140px; color: var(--text-muted); font-size: 0.8rem;">
+                        {{ log.timestamp.strftime('%d/%m %H:%M:%S') }}
+                    </div>
+                    <div style="min-width: 150px;">
+                        <span class="badge-action">{{ log.action }}</span>
+                    </div>
+                    <div style="flex: 1; color: white;">
+                        {{ log.details }}
+                        <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem;">
+                            IP: {{ log.ip_address or 'System' }} | User: {{ log.user.username if log.user else 'System' }}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Ajout Clé -->
+<div class="modal-overlay" id="addKeyModal" style="position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.8); display:none; justify-content:center; align-items:center; z-index:2000;">
+    <div class="modal-content" style="background: #111; padding: 2rem; border-radius: 12px; width: 400px; border: 1px solid var(--primary);">
+        <h3 class="title-outfit">Nouveau Partenaire API</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">Générer une clé d'accès pour un collecteur externe (Airtel, Orange, Moov).</p>
+        <input type="text" id="partner_name" placeholder="Nom du Partenaire (ex: Airtel Niamey)" style="width: 100%; padding: 0.8rem; background: #000; border: 1px solid #333; color: white; border-radius: 8px; margin-bottom: 1rem;">
+        <div style="display: flex; gap: 1rem;">
+            <button class="btn-primary" style="flex: 1; background: #333;" onclick="document.getElementById('addKeyModal').style.display='none'">Annuler</button>
+            <button class="btn-primary" style="flex: 1;" onclick="createKey()">Générer</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    async function createKey() {
+        const name = document.getElementById('partner_name').value;
+        if(!name) return;
+        
+        const res = await fetch('/api/v1/api-keys', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ partner_name: name })
+        });
+        
+        if(res.ok) location.reload();
+        else alert('Erreur lors de la génération de la clé.');
+    }
+</script>
+{% endblock %}

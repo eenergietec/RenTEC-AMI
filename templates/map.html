@@ -1,0 +1,409 @@
+{% extends "base.html" %}
+
+{% block title %}SIG - Centre de Commandement Géographique{% endblock %}
+
+{% block extra_head %}
+<!-- Leaflet.js Core -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Leaflet MarkerCluster -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+<script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+
+<!-- Canvas readback optimization (for Heatmap) -->
+<script>
+    (function() {
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, attributes) {
+            if (type === '2d') {
+                attributes = attributes || {};
+                attributes.willReadFrequently = true;
+            }
+            return originalGetContext.call(this, type, attributes);
+        };
+    })();
+</script>
+
+<!-- Leaflet Heatmap -->
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+
+<!-- Chart.js for Popups -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+    :root {
+        --map-sidebar-width: 320px;
+    }
+
+    .map-container {
+        display: flex;
+        height: calc(100vh - 120px);
+        gap: 1.5rem;
+    }
+
+    #hesMap { 
+        flex-grow: 1;
+        height: 100%; 
+        border-radius: 16px; 
+        border: 1px solid var(--glass-border);
+        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        z-index: 1;
+    }
+
+    .map-sidebar {
+        width: var(--map-sidebar-width);
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .stat-mini-card {
+        background: var(--glass-bg);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--glass-border);
+        padding: 1rem;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+    }
+
+    .stat-mini-card i {
+        font-size: 1.5rem;
+        padding: 10px;
+        border-radius: 8px;
+    }
+
+    .bg-blue { background: rgba(52, 152, 219, 0.2); color: #3498db; }
+    .bg-red { background: rgba(231, 76, 60, 0.2); color: #e74c3c; }
+    .bg-green { background: rgba(46, 204, 113, 0.2); color: #2ecc71; }
+
+    .meter-list {
+        flex-grow: 1;
+        overflow-y: auto;
+        background: var(--glass-bg);
+        border-radius: 12px;
+        border: 1px solid var(--glass-border);
+        padding: 1rem;
+    }
+
+    .meter-item {
+        padding: 0.8rem;
+        border-bottom: 1px solid var(--glass-border);
+        cursor: pointer;
+        transition: 0.2s;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .meter-item:hover { background: rgba(255,255,255,0.05); }
+
+    .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+    }
+
+    .dot-green { background: #2ecc71; box-shadow: 0 0 8px #2ecc71; }
+    .dot-red { background: #e74c3c; box-shadow: 0 0 8px #e74c3c; }
+    .dot-gray { background: #95a5a6; }
+
+    /* Custom Popup Styling */
+    .leaflet-popup-content-wrapper {
+        background: #111;
+        color: white;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 5px;
+    }
+    .leaflet-popup-tip { background: #111; }
+    
+    .popup-header { border-bottom: 1px solid #333; margin-bottom: 8px; padding-bottom: 4px; font-weight: bold; }
+    .popup-row { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 3px; }
+    .popup-label { color: #888; }
+
+    /* Search Box */
+    .map-search {
+        position: absolute;
+        top: 20px;
+        left: 70px;
+        z-index: 1000;
+        background: var(--glass-bg);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--glass-border);
+        border-radius: 30px;
+        padding: 5px 15px;
+        display: flex;
+        align-items: center;
+        width: 300px;
+    }
+    .map-search input {
+        background: transparent;
+        border: none;
+        color: white;
+        padding: 8px;
+        width: 100%;
+        outline: none;
+    }
+
+    /* Chart Canvas */
+    .popup-chart { width: 220px; height: 120px; margin-top: 10px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: center; position: relative;">
+    <div>
+        <h1 class="page-title title-outfit">Commandement Géographique <span style="font-size: 0.5em; vertical-align: middle; color:var(--primary);">[V2 PREMIUM]</span></h1>
+        <p style="color: var(--text-muted);">Visualisation topologique et analyse de charge temps-réel.</p>
+    </div>
+    
+    <div class="glass-panel" style="padding: 0.5rem 1rem; display: flex; gap: 1rem; border-radius: 12px;">
+        <span id="live-clock" style="font-family: monospace; color: var(--primary);">--:--:--</span>
+        <span id="sync-status" style="color: #2ecc71;"><i class="fa-solid fa-spinner fa-spin"></i> SYNCING</span>
+    </div>
+</div>
+
+<div class="map-container" style="position: relative;">
+    
+    <!-- Floating Search -->
+    <div class="map-search">
+        <i class="fa-solid fa-magnifying-glass" style="color: grey;"></i>
+        <input type="text" id="mapSearch" placeholder="Rechercher Nº Compteur ou Poste..." onkeyup="searchDevice(this.value)">
+    </div>
+
+    <!-- Map Area -->
+    <div id="hesMap"></div>
+
+    <!-- Stats Sidebar -->
+    <div class="map-sidebar">
+        <div class="stat-mini-card">
+            <i class="fa-solid fa-tower-cell bg-blue"></i>
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Infrastructures HT/MT</div>
+                <div id="count-transformers" style="font-size: 1.1rem; font-weight: bold;">0</div>
+            </div>
+        </div>
+
+        <div class="stat-mini-card">
+            <i class="fa-solid fa-microchip bg-green"></i>
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Compteurs Connectés</div>
+                <div id="count-meters" style="font-size: 1.1rem; font-weight: bold;">0</div>
+            </div>
+        </div>
+
+        <div class="stat-mini-card" id="alarm-card">
+            <i class="fa-solid fa-triangle-exclamation bg-red"></i>
+            <div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Incidents de Sécurité</div>
+                <div id="count-alarms" style="font-size: 1.1rem; font-weight: bold;">0</div>
+            </div>
+        </div>
+
+        <div class="meter-list">
+            <div style="font-weight: bold; font-size: 0.9rem; margin-bottom: 0.8rem; border-bottom: 1px solid var(--glass-border); padding-bottom: 0.5rem; display: flex; justify-content: space-between;">
+                <span>FLUX D'INCIDENTS</span>
+                <span style="color: var(--primary); font-size: 0.7rem;">FILTRE ACTIF</span>
+            </div>
+            <div id="critical-list">
+                <!-- Content via JS -->
+            </div>
+        </div>
+        
+        <div class="glass-panel" style="padding: 0.8rem; font-size: 0.8rem;">
+            <button class="btn-primary" onclick="toggleHeatmap()" style="width: 100%; margin-bottom: 0.5rem;">Toggle Heatmap</button>
+            <button class="btn-secondary" onclick="toggleTopology()" style="width: 100%;">Toggle Topology</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Init Map
+    const map = L.map('hesMap', {
+        center: [13.5116, 2.1254],
+        zoom: 14,
+        zoomControl: false
+    });
+
+    // Base Layers
+    const darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: 'CARTO' });
+    const satelliteTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri' });
+    
+    darkTiles.addTo(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    // Feature Groups & Plugins
+    const transformerLayer = L.layerGroup().addTo(map);
+    const topologyLayer = L.layerGroup().addTo(map);
+    const heatmapLayer = L.layerGroup();
+    const meterCluster = L.markerClusterGroup({
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false,
+        zoomToBoundsOnClick: true
+    }).addTo(map);
+
+    // Layers Control
+    const baseMaps = { "Standard Dark": darkTiles, "Satellite": satelliteTiles };
+    const overlayMaps = { "Topology (Bus)": topologyLayer, "Heatmap (Load)": heatmapLayer };
+    L.control.layers(baseMaps, overlayMaps, { position: 'bottomleft' }).addTo(map);
+
+    // Icons
+    const trafoIcon = L.divIcon({
+        html: '<i class="fa-solid fa-tower-broadcast fa-2x" style="color: #3498db; filter: drop-shadow(0 0 10px #3498db);"></i>',
+        className: 'trafo-icon', iconSize: [30, 30], iconAnchor: [15, 15]
+    });
+
+    const meterIcon = (status) => {
+        let color = status === 'ALARM' ? '#e74c3c' : (status === 'ONLINE' ? '#2ecc71' : '#95a5a6');
+        let animation = status === 'ALARM' ? 'fa-beat' : '';
+        return L.divIcon({
+            html: `<i class="fa-solid fa-microchip ${animation}" style="color: ${color};"></i>`,
+            className: 'meter-icon', iconSize: [20, 20], iconAnchor: [10, 10]
+        });
+    };
+
+    let cachedData = null;
+
+    // Fetch Data
+    async function loadMapData() {
+        try {
+            document.getElementById('sync-status').innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> SYNCING';
+            const response = await fetch('/api/v1/map/data');
+            const data = await response.json();
+            cachedData = data;
+
+            // Clear existing
+            transformerLayer.clearLayers();
+            meterCluster.clearLayers();
+            topologyLayer.clearLayers();
+            heatmapLayer.clearLayers();
+            document.getElementById('critical-list').innerHTML = '';
+
+            let heatPoints = [];
+            const trMap = new Map();
+
+            // Load Transformers
+            data.transformers.forEach(t => {
+                trMap.set(t.id, [t.lat, t.lng]);
+                const marker = L.marker([t.lat, t.lng], {icon: trafoIcon})
+                    .bindPopup(`
+                        <div class="popup-header">STATION: ${t.name}</div>
+                        <div class="popup-row"><span class="popup-label">Capacité:</span><span>${t.capacity} kVA</span></div>
+                        <div class="popup-row"><span class="popup-label">Charges:</span><span>${t.meter_count} Noeuds</span></div>
+                        <canvas id="chart-tr-${t.id}" class="popup-chart"></canvas>
+                    `);
+                
+                marker.on('popupopen', () => initMiniChart(`chart-tr-${t.id}`, [30, 45, 60, 40, 50, 70, 65], '#3498db'));
+                transformerLayer.addLayer(marker);
+            });
+
+            // Load Meters
+            data.meters.forEach(m => {
+                const marker = L.marker([m.lat, m.lng], {icon: meterIcon(m.status)})
+                    .bindPopup(`
+                        <div class="popup-header">NODE: ${m.meter_number}</div>
+                        <div class="popup-row"><span class="popup-label">Client:</span><span>${m.customer}</span></div>
+                        <div class="popup-row"><span class="popup-label">Etat:</span><span style="color:${m.status === 'ALARM' ? '#e74c3c' : '#2ecc71'}">${m.status}</span></div>
+                        <div class="popup-row"><span class="popup-label">Conso. Totale:</span><span>${m.consumption.toFixed(1)} kWh</span></div>
+                        <canvas id="chart-m-${m.id}" class="popup-chart"></canvas>
+                    `);
+                
+                marker.on('popupopen', () => initMiniChart(`chart-m-${m.id}`, [2, 3, 5, 4, 3, 6, 4], (m.status === 'ALARM' ? '#e74c3c' : '#2ecc71')));
+                meterCluster.addLayer(marker);
+
+                // Topology Line
+                if (m.transformer_id && trMap.has(m.transformer_id)) {
+                    const trCoord = trMap.get(m.transformer_id);
+                    const line = L.polyline([trCoord, [m.lat, m.lng]], {
+                        color: '#3498db', weight: 1, opacity: 0.3, dashArray: '5, 5'
+                    });
+                    topologyLayer.addLayer(line);
+                }
+
+                // Heatmap point
+                heatPoints.push([m.lat, m.lng, m.consumption / 100]); 
+
+                // Sidebar Alerts
+                if (m.status === 'ALARM') {
+                    const item = document.createElement('div');
+                    item.className = 'meter-item';
+                    item.innerHTML = `<span><i class="fa-solid fa-triangle-exclamation" style="color:#e74c3c"></i> ${m.meter_number}</span> <span class="status-dot dot-red"></span>`;
+                    item.onclick = () => map.setView([m.lat, m.lng], 18);
+                    document.getElementById('critical-list').appendChild(item);
+                }
+            });
+
+            // Init Heatmap
+            L.heatLayer(heatPoints, {radius: 25, blur: 15, max: 1.0}).addTo(heatmapLayer);
+
+            // Stats Dashboard
+            document.getElementById('count-transformers').innerText = data.transformers.length;
+            document.getElementById('count-meters').innerText = data.meters.length;
+            let alarms = data.meters.filter(m => m.status === 'ALARM');
+            document.getElementById('count-alarms').innerText = alarms.length;
+            if (alarms.length > 0) document.getElementById('alarm-card').style.border = '2px solid rgba(231, 76, 60, 0.4)';
+
+            document.getElementById('sync-status').innerHTML = '<i class="fa-solid fa-circle-dot"></i> LIVE';
+
+            if (data.meters.length > 0) {
+                map.fitBounds(meterCluster.getBounds().pad(0.1));
+            } else if (data.region_center) {
+                map.flyTo([data.region_center.lat, data.region_center.lng], 12);
+            }
+
+        } catch (error) {
+            console.error("GIS Sync Error:", error);
+            document.getElementById('sync-status').innerHTML = '<i class="fa-solid fa-circle-exclamation" style="color:#e74c3c"></i> ERR';
+        }
+    }
+
+    function initMiniChart(canvasId, data, color) {
+        const ctx = document.getElementById(canvasId).getContext('2d');
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: ['12h', '14h', '16h', '18h', '20h', '22h', '00h'],
+                datasets: [{
+                    label: 'Charge',
+                    data: data,
+                    borderColor: color,
+                    borderWidth: 2,
+                    fill: true,
+                    backgroundColor: color + '22',
+                    tension: 0.4,
+                    pointRadius: 0
+                }]
+            },
+            options: {
+                responsive: false, plugins: { legend: { display: false } },
+                scales: { x: { display: false }, y: { display: false } }
+            }
+        });
+    }
+
+    function searchDevice(val) {
+        if (!cachedData || val.length < 3) return;
+        const target = cachedData.meters.find(m => m.meter_number.includes(val)) || 
+                       cachedData.transformers.find(t => t.name.toLowerCase().includes(val.toLowerCase()));
+        if (target) map.setView([target.lat, target.lng], 16);
+    }
+
+    function toggleHeatmap() { map.hasLayer(heatmapLayer) ? map.removeLayer(heatmapLayer) : map.addLayer(heatmapLayer); }
+    function toggleTopology() { map.hasLayer(topologyLayer) ? map.removeLayer(topologyLayer) : map.addLayer(topologyLayer); }
+
+    // Live Clock
+    setInterval(() => { 
+        const clockEl = document.getElementById('live-clock');
+        if (clockEl) clockEl.innerText = new Date().toLocaleTimeString(); 
+    }, 1000);
+
+    loadMapData();
+    setInterval(loadMapData, 60000);
+</script>
+{% endblock %}

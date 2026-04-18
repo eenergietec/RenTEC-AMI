@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+
+{% block title %}Gestion des Appareils{% endblock %}
+
+{% block extra_head %}
+<style>
+    .kpi-devices-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; margin-bottom: 2rem; }
+    .kpi-device-card { text-align: center; padding: 1rem; }
+    .kpi-device-card .val { font-size: 1.5rem; font-weight: bold; }
+    .kpi-device-card .lbl { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem; }
+    .status-dot { height: 10px; width: 10px; border-radius: 50%; display: inline-block; }
+    .status-active { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    .status-cut { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+    .badge-region { background: rgba(0,224,255,0.1); color: var(--primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+    .badge-transfo { background: rgba(255,165,0,0.1); color: orange; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+    .badge-prepaid { background: rgba(0,255,136,0.1); color: var(--success); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.65rem; font-weight: bold; }
+    .badge-postpaid { background: rgba(255,165,0,0.1); color: orange; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.65rem; font-weight: bold; }
+    .btn-relay { background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); color: white; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-size: 0.75rem; transition: all 0.2s; }
+    .btn-relay:hover { background: rgba(255,255,255,0.1); }
+    .btn-delete-sm { background: rgba(255,50,50,0.1); border: 1px solid rgba(255,50,50,0.3); color: #f55; padding: 0.3rem 0.5rem; border-radius: 6px; cursor: pointer; font-size: 0.75rem; }
+    .btn-delete-sm:hover { background: rgba(255,50,50,0.3); }
+    .search-bar { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
+    .search-bar input { flex: 1; padding: 0.7rem 1rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px; font-size: 0.9rem; }
+    .register-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr 1fr; gap: 0.8rem; align-items: end; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit">Gestion des Appareils (Device Management)</h1>
+    <p style="color: var(--text-muted);">Supervision réseau, contrôle des relais et inventaire des compteurs</p>
+</div>
+
+<!-- KPI Bar -->
+<div class="kpi-devices-bar">
+    <div class="kpi-device-card glass-panel">
+        <div class="val" style="color: var(--primary);">{{ meters|length }}</div>
+        <div class="lbl">Total Compteurs</div>
+    </div>
+    <div class="kpi-device-card glass-panel">
+        <div class="val" style="color: var(--success);">{{ meters|selectattr('status')|list|length }}</div>
+        <div class="lbl">Connectés</div>
+    </div>
+    <div class="kpi-device-card glass-panel">
+        <div class="val" style="color: var(--danger);">{{ meters|rejectattr('status')|list|length }}</div>
+        <div class="lbl">Coupés</div>
+    </div>
+    <div class="kpi-device-card glass-panel">
+        {% set assigned = [] %}
+        {% for m in meters %}{% if m.customer %}{% if assigned.append(1) %}{% endif %}{% endif %}{% endfor %}
+        <div class="val" style="color: white;">{{ assigned|length }}</div>
+        <div class="lbl">Assignés Client</div>
+    </div>
+    <div class="kpi-device-card glass-panel">
+        <div class="val" style="color: orange;">{{ meters|length - assigned|length }}</div>
+        <div class="lbl">En Stock</div>
+    </div>
+</div>
+
+<!-- Register Meter -->
+<div class="glass-panel" style="padding: 1.5rem; margin-bottom: 2rem;">
+    <h3 class="title-outfit" style="margin-bottom: 1rem; color: var(--primary);"><i class="fa-solid fa-satellite-dish"></i> Déployer un Nouveau Compteur</h3>
+    <form id="register-meter-form">
+        <div class="register-grid">
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.85rem;">N° de Série (13 chiffres)</label>
+                <input type="text" id="new_meter_number" required pattern="\d{13}" title="13 chiffres" placeholder="Ex: 0128244430210" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.85rem;">Transformateur</label>
+                <select id="new_transformer" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                    <option value="">— Aucun —</option>
+                    {% for t in transformers %}
+                    <option value="{{ t.id }}">{{ t.name }} {% if t.region %}({{ t.region.name }}){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.85rem;">Mode</label>
+                <select id="new_payment_mode" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                    <option value="Prepaid">Prépayé</option>
+                    <option value="Postpaid">Postpayé</option>
+                </select>
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.85rem;">Poteau</label>
+                <select id="new_pole" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                    <option value="">-- Aucun --</option>
+                    {% for p in poles %}
+                    <option value="{{ p.id }}">{{ p.pole_number }} ({{ p.feeder.name }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.85rem;">Lat</label>
+                <input type="number" step="any" id="new_lat" placeholder="13.52" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <label style="color: var(--text-muted); display: block; margin-bottom: 0.4rem; font-size: 0.85rem;">Lng</label>
+                <input type="number" step="any" id="new_lng" placeholder="2.11" style="width: 100%; padding: 0.7rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+            </div>
+            <div>
+                <button type="submit" class="btn-primary" style="padding: 0.7rem; width: 100%;" id="btn-register">
+                    <i class="fa-solid fa-plus"></i> Ajouter
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<!-- Meters Table -->
+<div class="glass-panel" style="padding: 2rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 class="title-outfit" style="margin: 0;">Inventaire des Compteurs</h3>
+        <span style="color: var(--text-muted); font-size: 0.85rem;">{{ meters|length }} appareil(s)</span>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="search-bar">
+        <input type="text" id="search-input" placeholder="🔍 Rechercher par N° compteur, client, région..." oninput="filterTable()">
+    </div>
+
+    <div class="table-container">
+        <table class="glass-table" id="meters-table">
+            <thead>
+                <tr>
+                    <th>N° Compteur</th>
+                    <th>Client</th>
+                    <th>Région</th>
+                    <th>Transformateur</th>
+                    <th>Statut</th>
+                    <th>Mode</th>
+                    <th>Solde (kWh)</th>
+                    <th>Conso. Totale</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in meters %}
+                <tr>
+                    <td style="font-family: monospace; font-weight: bold; font-size: 0.95rem;">{{ m.meter_number }}</td>
+                    <td>
+                        {% if m.customer %}
+                            <span style="font-weight: 600;">{{ m.customer.name }}</span>
+                        {% else %}
+                            <span style="color: var(--text-muted); font-style: italic;">Non assigné</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if m.transformer and m.transformer.region %}
+                            <span class="badge-region">{{ m.transformer.region.name }}</span>
+                        {% else %}
+                            <span style="color: var(--text-muted);">—</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if m.transformer %}
+                            <span class="badge-transfo">{{ m.transformer.name }}</span>
+                        {% else %}
+                            <span style="color: var(--text-muted);">—</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="status-dot {{ 'status-active' if m.status else 'status-cut' }}"></span>
+                        <span style="font-size: 0.8rem; margin-left: 0.3rem;">{{ 'Connecté' if m.status else 'Coupé' }}</span>
+                    </td>
+                    <td>
+                        <span class="badge-{{ (m.billing_mode or 'Prepaid')|lower }}">{{ m.billing_mode or 'Prepaid' }}</span>
+                    </td>
+                    <td style="font-weight: bold;">{{ "%.1f"|format(m.balance) }}</td>
+                    <td style="color: var(--text-muted);">{{ "%.1f"|format(m.total_consumption) }} kWh</td>
+                    <td>
+                        <div style="display: flex; gap: 0.3rem;">
+                            <button class="btn-relay" onclick="toggleBilling('{{ m.meter_number }}')" title="Changer Mode (Pré/Post)">
+                                <i class="fa-solid fa-arrows-rotate"></i>
+                            </button>
+                            <button class="btn-relay" onclick="toggleRelay('{{ m.meter_number }}')" title="{{ 'Couper' if m.status else 'Rétablir' }}">
+                                <i class="fa-solid fa-power-off" style="color: {{ 'var(--success)' if m.status else 'var(--danger)' }};"></i>
+                            </button>
+                            <button class="btn-delete-sm" onclick="deleteMeter({{ m.id }}, '{{ m.meter_number }}')" title="Supprimer">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" style="text-align: center; color: var(--text-muted);">Aucun appareil connecté au système.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // ======= SEARCH FILTER =======
+    function filterTable() {
+        const query = document.getElementById('search-input').value.toLowerCase();
+        const rows = document.querySelectorAll('#meters-table tbody tr');
+        rows.forEach(row => {
+            const text = row.textContent.toLowerCase();
+            row.style.display = text.includes(query) ? '' : 'none';
+        });
+    }
+
+    // ======= REGISTER METER =======
+    document.getElementById('register-meter-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btn-register');
+        const payload = {
+            meter_number: document.getElementById('new_meter_number').value,
+            transformer_id: document.getElementById('new_transformer').value || null,
+            payment_mode: document.getElementById('new_payment_mode').value,
+            latitude: document.getElementById('new_lat').value || null,
+            longitude: document.getElementById('new_lng').value || null,
+            pole_id: document.getElementById('new_pole').value || null
+        };
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Traitement...';
+        btn.disabled = true;
+        try {
+            const res = await fetch('/api/v1/meters/register', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (res.ok && data.status === 'success') { location.reload(); }
+            else { alert('Erreur: ' + data.msg); }
+        } catch(err) { alert('Erreur réseau'); }
+        finally { btn.innerHTML = '<i class="fa-solid fa-plus"></i> Ajouter'; btn.disabled = false; }
+    });
+
+    // ======= RELAY CONTROL =======
+    async function toggleRelay(meter_number) {
+        if (!confirm('Confirmer le changement d\'état du relais pour ' + meter_number + ' ?')) return;
+        try {
+            const res = await fetch('/api/v1/meter-control/relay', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({meter_number: meter_number})
+            });
+            const data = await res.json();
+            if (data.status === 'success') { location.reload(); }
+            else { alert('Erreur: ' + data.msg); }
+        } catch(e) { alert('Erreur réseau'); }
+    }
+
+    // ======= TOGGLE BILLING MODE =======
+    async function toggleBilling(meter_number) {
+        if (!confirm('Changer le mode de facturation pour ' + meter_number + ' ?')) return;
+        try {
+            const res = await fetch('/api/v1/meters/toggle-billing', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({meter_number: meter_number})
+            });
+            const data = await res.json();
+            if (data.status === 'success') { location.reload(); }
+            else { alert('Erreur: ' + data.msg); }
+        } catch(e) { alert('Erreur réseau'); }
+    }
+
+    // ======= DELETE METER =======
+    async function deleteMeter(id, number) {
+        if (!confirm('Supprimer définitivement le compteur ' + number + ' ?')) return;
+        try {
+            const res = await fetch('/api/v1/meters/' + id, { method: 'DELETE' });
+            const data = await res.json();
+            if (res.ok) { location.reload(); }
+            else { alert('Erreur: ' + data.msg); }
+        } catch(e) { alert('Erreur réseau'); }
+    }
+</script>
+{% endblock %}

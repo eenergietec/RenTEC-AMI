@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Audit et Conformité{% endblock %}
+
+{% block content %}
+<div class="page-header" style="justify-content: space-between; display: flex; align-items: center; margin-bottom: 2rem;">
+    <div>
+        <h1 class="page-title title-outfit">Suivi Informatique (Audit Trail)</h1>
+        <p style="color: var(--text-muted);">Livre immuable des activités d'exploitation système et utilisateur.</p>
+    </div>
+    <div>
+        <span class="status-badge" style="background: rgba(0,255,136,0.1); color: var(--success); font-weight: bold; padding: 0.6rem 1rem; border-radius: 8px;">
+            <i class="fa-solid fa-lock"></i> Certification ISO/CEI 27001
+        </span>
+    </div>
+</div>
+
+<div class="glass-panel">
+    <div class="table-container">
+        <table class="glass-table">
+            <thead>
+                <tr>
+                    <th>Horodatage (UTC)</th>
+                    <th>Opérateur</th>
+                    <th>Adresse IP</th>
+                    <th>Type d'Action</th>
+                    <th>Description de l'événement</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for l in logs %}
+                <tr>
+                    <td style="font-family: monospace;">{{ l.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                    <td style="font-weight: bold; color: var(--secondary);">
+                        {% if l.user %}
+                            <i class="fa-solid fa-user"></i> {{ l.user.username }}
+                        {% else %}
+                            <i class="fa-solid fa-robot"></i> Système API (B2B)
+                        {% endif %}
+                    </td>
+                    <td style="color: var(--text-muted); font-family: monospace;">{{ l.ip_address }}</td>
+                    <td>
+                        {% if 'B2B' in l.action %}
+                            <span class="status-badge" style="background: rgba(255,191,0,0.1); color: #ffbf00; padding: 0.2rem 0.5rem; border-radius: 4px;">{{ l.action }}</span>
+                        {% elif 'RELAY' in l.action %}
+                            <span class="status-badge" style="background: rgba(255,59,59,0.1); color: var(--danger); padding: 0.2rem 0.5rem; border-radius: 4px;">{{ l.action }}</span>
+                        {% elif 'VEND' in l.action %}
+                            <span class="status-badge" style="background: rgba(0,224,255,0.1); color: var(--primary); padding: 0.2rem 0.5rem; border-radius: 4px;">{{ l.action }}</span>
+                        {% else %}
+                            <span class="status-badge" style="background: rgba(255,255,255,0.1); color: white; padding: 0.2rem 0.5rem; border-radius: 4px;">{{ l.action }}</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ l.details }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">Le journal de conformité est vide.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

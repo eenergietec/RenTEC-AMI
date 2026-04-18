@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block title %}Analytique MDM{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-end;">
+    <div>
+        <h1 class="page-title title-outfit">Meter Data Management (MDM)</h1>
+        <p style="color: var(--text-muted);">Analyse temporelle de la consommation énergétique</p>
+    </div>
+    <a href="/api/v1/export/transactions" class="btn-primary" style="padding: 0.6rem 1.2rem; text-decoration: none;">
+        <i class="fa-solid fa-file-csv"></i> Exporter Rapport CSV
+    </a>
+</div>
+
+<!-- KPI Grid -->
+<div class="stats-grid" style="margin-bottom: 2rem;">
+    <div class="stat-card glass-panel" style="border-left: 4px solid var(--secondary);">
+        <div class="stat-label">Volume Total Vendu (30j)</div>
+        <div class="stat-value" id="kpi-kwh">-- kWh</div>
+        <i class="fa-solid fa-bolt"></i>
+    </div>
+    <div class="stat-card glass-panel" style="border-left: 4px solid var(--primary);">
+        <div class="stat-label">Revenu Estimé (30j)</div>
+        <div class="stat-value" id="kpi-rev">-- FCFA</div>
+        <i class="fa-solid fa-money-bill-trend-up"></i>
+    </div>
+    <div class="stat-card glass-panel" style="border-left: 4px solid var(--success);">
+        <div class="stat-label">Moyenne Vente/Jour</div>
+        <div class="stat-value" id="kpi-avg">-- kWh/j</div>
+        <i class="fa-solid fa-chart-line"></i>
+    </div>
+</div>
+
+<!-- Regional Reporting Section -->
+<div class="glass-panel" style="padding: 1.5rem; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between; border-left: 4px solid var(--accent-purple);">
+    <div style="display: flex; align-items: center; gap: 1.5rem;">
+        <div style="background: rgba(98, 54, 255, 0.1); padding: 1rem; border-radius: 12px;">
+            <i class="fa-solid fa-file-pdf" style="font-size: 1.5rem; color: var(--secondary);"></i>
+        </div>
+        <div>
+            <h3 class="title-outfit" style="margin-bottom: 0.2rem;">Reporting de Performance Régional</h3>
+            <p style="color: var(--text-muted); font-size: 0.9rem;">Générer un bilan consolidé pour une direction régionale spécifique</p>
+        </div>
+    </div>
+    <div style="display: flex; gap: 1rem; align-items: center;">
+        <select id="region-report-select" style="background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; padding: 0.7rem; border-radius: 8px; outline: none; font-size: 0.9rem;">
+            {% for r in regions %}
+            <option value="{{ r.id }}">{{ r.name }} ({{ r.code }})</option>
+            {% endfor %}
+        </select>
+        <button onclick="downloadRegionalReport()" class="btn-primary" style="padding: 0.7rem 1.5rem;">
+            <i class="fa-solid fa-download"></i> Générer PDF
+        </button>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem; margin-bottom: 2rem;">
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);">Évolution de la Distribution Énergétique (14 Derniers Jours)</h3>
+        <div style="position: relative; height:350px; width:100%">
+            <canvas id="energyChart"></canvas>
+        </div>
+    </div>
+
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--secondary);">Modes de Paiement</h3>
+        <div style="position: relative; height:350px; width:100%">
+            <canvas id="paymentChart"></canvas>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    document.addEventListener("DOMContentLoaded", async () => {
+        try {
+            // Fetch Chart Data
+            const res = await fetch('/api/v1/charts/vending');
+            const chartData = await res.json();
+            
+            let totalKwh = 0;
+            chartData.data.forEach(val => totalKwh += val);
+            let avg = chartData.data.length > 0 ? (totalKwh / chartData.data.length) : 0;
+            
+            document.getElementById('kpi-kwh').innerText = totalKwh.toFixed(1) + ' kWh';
+            document.getElementById('kpi-rev').innerText = (totalKwh * 88).toFixed(0) + ' FCFA'; 
+            document.getElementById('kpi-avg').innerText = avg.toFixed(1) + ' kWh/j';
+
+            const ctx = document.getElementById('energyChart').getContext('2d');
+            
+            let gradient = ctx.createLinearGradient(0, 0, 0, 400);
+            gradient.addColorStop(0, 'rgba(0, 224, 255, 0.4)');   
+            gradient.addColorStop(1, 'rgba(0, 224, 255, 0.0)');
+
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartData.labels,
+                    datasets: [{
+                        label: 'Énergie Voulue/Achetée (kWh)',
+                        data: chartData.data,
+                        borderColor: '#00e0ff',
+                        backgroundColor: gradient,
+                        borderWidth: 3,
+                        pointBackgroundColor: '#6236ff',
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 2,
+                        pointRadius: 5,
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: 'rgba(255, 255, 255, 0.8)' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.6)' }
+                        },
+                        y: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.6)' }
+                        }
+                    }
+                }
+            });
+
+            // --- Payment Chart ---
+            const payRes = await fetch('/api/v1/charts/payments');
+            const payData = await payRes.json();
+            const payCtx = document.getElementById('paymentChart').getContext('2d');
+            
+            new Chart(payCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: payData.labels,
+                    datasets: [{
+                        data: payData.data,
+                        backgroundColor: ['#6236ff', '#00e0ff', '#00ff88', '#ff3b3b', '#ffcc00'],
+                        borderWidth: 0,
+                        hoverOffset: 15
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: 'rgba(255, 255, 255, 0.7)', padding: 20 }
+                        }
+                    },
+                    cutout: '70%'
+                }
+            });
+
+        } catch(e) {
+            console.error("Erreur chargement des données analytiques: ", e);
+        }
+    });
+
+    async function downloadRegionalReport() {
+        const regionId = document.getElementById('region-report-select').value;
+        if (!regionId) return;
+        window.location.href = `/api/v1/reports/regional/${regionId}/pdf`;
+    }
+</script>
+{% endblock %}

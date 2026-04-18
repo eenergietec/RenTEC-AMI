@@ -1,0 +1,567 @@
+{% extends "base.html" %}
+
+{% block title %}Lecture DLMS & DCU{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+    form label { color: var(--text-muted); display: block; margin-bottom: 0.5rem; font-size: 0.9rem; }
+    form input, form select { width: 100%; padding: 0.8rem; margin-bottom: 1rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px; }
+
+    .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .kpi-card { background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1rem 1.2rem; text-align: center; }
+    .kpi-card .kpi-value { font-size: 1.8rem; font-weight: bold; color: white; }
+    .kpi-card .kpi-label { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.3rem; }
+
+    .two-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-bottom: 2rem; }
+    @media (max-width: 900px) { .two-columns { grid-template-columns: 1fr; } }
+
+    .obis-table { width: 100%; border-collapse: collapse; }
+    .obis-table th, .obis-table td { padding: 0.6rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 0.85rem; }
+    .obis-table th { color: var(--primary); font-weight: 600; }
+    .obis-code { font-family: 'Courier New', monospace; color: var(--secondary); font-size: 0.8rem; }
+
+    .dcu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; }
+    .dcu-card { padding: 1.2rem; }
+    .protocol-badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; }
+    .protocol-PLC { background: rgba(0,224,255,0.2); color: var(--primary); }
+    .protocol-RF { background: rgba(0,255,136,0.2); color: var(--success); }
+    .protocol-GPRS { background: rgba(255,191,0,0.2); color: #ffbf00; }
+
+    .status-online { color: var(--success); }
+    .status-offline { color: var(--danger); }
+
+    .poll-result { background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; margin-top: 0.8rem; display: none; font-size: 0.85rem; }
+    
+    .chart-container { position: relative; height: 300px; width: 100%; }
+    
+    #readingPanel { display: none; }
+    #readingPanel.visible { display: block; }
+
+    .dcu-actions { display: flex; gap: 0.4rem; }
+    .dcu-actions button { background: rgba(255,255,255,0.05); border: none; color: white; padding: 0.3rem 0.5rem; border-radius: 4px; cursor: pointer; transition: 0.2s; }
+    .dcu-actions button:hover { background: rgba(255,255,255,0.15); }
+    .dcu-actions .btn-del-dcu:hover { background: var(--danger); }
+
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 2000; }
+    .modal-overlay.active { display: flex; }
+    .modal-content { background: rgba(15, 23, 42, 0.98); border: 1px solid var(--glass-border); padding: 2rem; border-radius: 12px; width: 450px; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
+
+    .dcu-meter-list { margin-top: 1rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.8rem; max-height: 120px; overflow-y: auto; }
+    .dcu-meter-item { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; padding: 0.2rem 0; color: var(--text-muted); }
+    .dcu-meter-item .btn-unlink { background: none; border: none; color: var(--danger); cursor: pointer; opacity: 0.6; }
+    .dcu-meter-item .btn-unlink:hover { opacity: 1; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit"><i class="fa-solid fa-satellite"></i> Lecture DLMS/COSEM & Concentrateurs DCU</h1>
+    <p style="color: var(--text-muted);">Console de communication directe avec les concentrateurs (DCU) et les passerelles intelligentes.</p>
+</div>
+
+<!-- ====== SECTION 1: LECTURE COMPTEUR ====== -->
+<div class="glass-panel" style="padding: 1.5rem; margin-bottom: 2rem;">
+    <h3 class="title-outfit" style="color: var(--secondary); margin-bottom: 1rem;"><i class="fa-solid fa-signal"></i> Interroger un Compteur (DLMS)</h3>
+    <div style="display: flex; gap: 1rem; align-items: flex-end;">
+        <div style="flex: 1;">
+            <label>Numéro de Compteur</label>
+            <select id="meterSelect" style="margin-bottom: 0; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; padding: 0.8rem; border-radius: 8px; width: 100%;">
+                <option value="">-- Sélectionner un compteur --</option>
+                {% for m in meters %}
+                <option value="{{ m.meter_number }}">{{ m.meter_number }} {% if m.customer %}({{ m.customer.name }}){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="btn-primary" style="padding: 0.8rem 2rem; width: auto;" onclick="readMeter()">
+            <i class="fa-solid fa-download"></i> Lire via DLMS
+        </button>
+    </div>
+</div>
+
+<!-- Reading Results Panel -->
+<div id="readingPanel">
+    <div class="kpi-strip" id="instantKPIs">
+        <div class="kpi-card">
+            <div class="kpi-value" id="val-voltage" style="color: var(--primary);">--</div>
+            <div class="kpi-label"><i class="fa-solid fa-bolt"></i> Tension (V)</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-value" id="val-current" style="color: var(--secondary);">--</div>
+            <div class="kpi-label"><i class="fa-solid fa-wave-square"></i> Courant (A)</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-value" id="val-power" style="color: var(--success);">--</div>
+            <div class="kpi-label"><i class="fa-solid fa-gauge-high"></i> Puissance (kW)</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-value" id="val-frequency" style="color: #ffbf00;">--</div>
+            <div class="kpi-label"><i class="fa-solid fa-signal"></i> Fréquence (Hz)</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-value" id="val-pf" style="color: var(--primary);">--</div>
+            <div class="kpi-label"><i class="fa-solid fa-circle-half-stroke"></i> Cos φ</div>
+        </div>
+    </div>
+
+    <div class="two-columns">
+        <!-- Profil de Charge -->
+        <div class="glass-panel" style="padding: 1.5rem;">
+            <h3 class="title-outfit" style="color: var(--primary); margin-bottom: 1rem;"><i class="fa-solid fa-chart-area"></i> Profil de Charge (24h)</h3>
+            <div class="chart-container">
+                <canvas id="loadProfileChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Registres OBIS -->
+        <div class="glass-panel" style="padding: 1.5rem;">
+            <h3 class="title-outfit" style="color: var(--primary); margin-bottom: 1rem;"><i class="fa-solid fa-database"></i> Registres OBIS (IEC 62056)</h3>
+            <table class="obis-table" id="obisTable">
+                <thead>
+                    <tr><th>Code OBIS</th><th>Registre</th><th>Valeur</th><th>Unité</th></tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+            <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.1);">
+                <h4 style="color: var(--secondary); margin-bottom: 0.8rem;"><i class="fa-solid fa-receipt"></i> Index de Facturation</h4>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.8rem;">
+                    <div style="text-align: center; background: rgba(0,0,0,0.2); padding: 0.8rem; border-radius: 8px;">
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Heures Pleines</div>
+                        <div id="val-hp" style="font-weight: bold; color: white;">--</div>
+                    </div>
+                    <div style="text-align: center; background: rgba(0,0,0,0.2); padding: 0.8rem; border-radius: 8px;">
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Heures Creuses</div>
+                        <div id="val-hc" style="font-weight: bold; color: var(--success);">--</div>
+                    </div>
+                    <div style="text-align: center; background: rgba(0,0,0,0.2); padding: 0.8rem; border-radius: 8px;">
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Pointe</div>
+                        <div id="val-pointe" style="font-weight: bold; color: var(--danger);">--</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ====== SECTION 2: GESTION DCU ====== -->
+<div class="glass-panel" style="padding: 1.5rem; margin-bottom: 2rem;">
+    <h3 class="title-outfit" style="color: var(--secondary); margin-bottom: 1rem;"><i class="fa-solid fa-server"></i> Déclarer un Concentrateur de Données (DCU)</h3>
+    <form id="addDcuForm" style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 200px;">
+            <label>Nom du DCU</label>
+            <input type="text" id="dcu_name" required placeholder="Ex: DCU-Plateau-01" style="margin-bottom: 0;">
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+            <label>Protocole</label>
+            <select id="dcu_protocol" style="margin-bottom: 0;">
+                <option value="PLC">⚡ PLC (Power Line)</option>
+                <option value="RF">📡 RF (Radio 868MHz)</option>
+                <option value="GPRS">📶 GPRS/3G Cellulaire</option>
+            </select>
+        </div>
+        <div style="flex: 1; min-width: 200px;">
+            <label>Poste Source / Transformateur</label>
+            <select id="dcu_transformer" style="margin-bottom: 0;">
+                <option value="">-- Aucun --</option>
+                {% for t in transformers %}
+                <option value="{{ t.id }}">{{ t.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% if not session.get('region_id') %}
+        <div style="flex: 1; min-width: 150px;">
+            <label>Région</label>
+            <select id="dcu_region" style="margin-bottom: 0;">
+                <option value="">-- Région --</option>
+                {% for r in Bird %}
+                {% for r in regions %}
+                <option value="{{ r.id }}">{{ r.name }}</option>
+                {% endfor %}
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <button type="submit" class="btn-primary" style="padding: 0.8rem 2rem; width: auto;">
+            <i class="fa-solid fa-plus"></i> Ajouter DCU
+        </button>
+    </form>
+</div>
+
+<div class="dcu-grid" id="dcuGrid">
+    {% for d in dcus %}
+    <div class="glass-panel dcu-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
+            <h3 class="title-outfit" style="color: var(--primary); font-size: 1.1rem;">{{ d.name }}</h3>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <span class="protocol-badge protocol-{{ d.protocol }}">{{ d.protocol }}</span>
+                <div class="dcu-actions">
+                    <button class="btn-edit-dcu" data-id="{{ d.id }}" data-name="{{ d.name }}" data-ip="{{ d.ip_address }}" data-proto="{{ d.protocol }}" data-transfo="{{ d.transformer_id }}" data-region="{{ d.region_id }}" title="Modifier"><i class="fa-solid fa-pen"></i></button>
+                    <button class="btn-del-dcu" data-id="{{ d.id }}" data-name="{{ d.name }}" title="Supprimer"><i class="fa-solid fa-trash"></i></button>
+                </div>
+            </div>
+        </div>
+        <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+            <i class="fa-solid fa-ethernet"></i> {{ d.ip_address or '—' }}
+            &nbsp;|&nbsp;
+            <span class="status-{{ 'online' if d.status == 'ONLINE' else 'offline' }}">
+                <i class="fa-solid fa-circle" style="font-size: 0.6rem;"></i> {{ d.status }}
+            </span>
+        </div>
+        <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+            <i class="fa-solid fa-microchip"></i> FW: {{ d.firmware }}
+            &nbsp;|&nbsp;
+            <i class="fa-solid fa-counter"></i> {{ d.meters|length }} compteur(s)
+            {% if d.transformer %}
+            &nbsp;|&nbsp; <i class="fa-solid fa-tower-observation"></i> {{ d.transformer.name }}
+            {% endif %}
+        </div>
+        <div style="font-size: 0.8rem; color: var(--text-muted);">
+            <i class="fa-solid fa-clock"></i> Dernier poll : {{ d.last_poll.strftime('%d/%m/%Y %H:%M') if d.last_poll else 'Jamais' }}
+        </div>
+        <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
+            <button class="btn-primary poll-btn" style="flex: 1; padding: 0.5rem;" data-dcu-id="{{ d.id }}">
+                <i class="fa-solid fa-satellite-dish"></i> Interroger
+            </button>
+        </div>
+
+        <!-- Meter Assignment Section -->
+        <div class="dcu-meter-list">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: bold;">Compteurs ({{ d.meters|length }})</span>
+            </div>
+            {% for m in d.meters %}
+            <div class="dcu-meter-item">
+                <span><i class="fa-solid fa-bolt" style="font-size: 0.7rem; color: var(--primary);"></i> {{ m.meter_number }}</span>
+                <button class="btn-unlink dcu-meter-unlink" data-meter-id="{{ m.id }}" data-meter-number="{{ m.meter_number }}" title="Détacher du DCU"><i class="fa-solid fa-link-slash"></i></button>
+            </div>
+            {% endfor %}
+            <form class="dcu-assign-meter-form" data-dcu-id="{{ d.id }}" style="margin-top: 0.8rem; display: flex; gap: 0.4rem;">
+                <input type="text" placeholder="Ajouter Compteur..." required style="margin-bottom: 0; padding: 0.4rem; font-size: 0.8rem; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; border-radius: 4px; flex: 1;">
+                <button type="submit" class="btn-secondary" style="padding: 0.4rem; font-size: 0.8rem;"><i class="fa-solid fa-link"></i></button>
+            </form>
+        </div>
+        <div class="poll-result" id="poll-result-{{ d.id }}"></div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Modal Édition DCU -->
+<div class="modal-overlay" id="editDcuModal">
+    <div class="modal-content">
+        <h3 class="title-outfit" style="color: var(--primary); margin-bottom: 1.5rem;"><i class="fa-solid fa-pen"></i> Modifier le Concentrateur</h3>
+        <form id="editDcuForm">
+            <input type="hidden" id="edit_dcu_id">
+            <label>Nom du DCU</label>
+            <input type="text" id="edit_dcu_name" required>
+            
+            <label>Adresse IP</label>
+            <input type="text" id="edit_dcu_ip" required>
+
+            <label>Protocole</label>
+            <select id="edit_dcu_protocol">
+                <option value="PLC">⚡ PLC</option>
+                <option value="RF">📡 RF</option>
+                <option value="GPRS">📶 GPRS</option>
+            </select>
+
+            <label>Transformateur</label>
+            <select id="edit_dcu_transformer">
+                <option value="">-- Aucun --</option>
+                {% for t in transformers %}
+                <option value="{{ t.id }}">{{ t.name }}</option>
+                {% endfor %}
+            </select>
+
+            {% if not session.get('region_id') %}
+            <label>Région</label>
+            <select id="edit_dcu_region">
+                <option value="">-- Région --</option>
+                {% for r in regions %}
+                <option value="{{ r.id }}">{{ r.name }}</option>
+                {% endfor %}
+            </select>
+            {% endif %}
+
+            <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+                <button type="button" class="btn-primary" style="flex: 1; background: rgba(255,255,255,0.05);" onclick="closeDcuModal()">Annuler</button>
+                <button type="submit" class="btn-primary" style="flex: 1;">Enregistrer</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let loadChart = null;
+
+    async function readMeter() {
+        const meter = document.getElementById('meterSelect').value;
+        if (!meter) { alert('Sélectionnez un compteur'); return; }
+
+        const res1 = await fetch(`/api/v1/dlms/instantaneous/${meter}`);
+        const d1 = await res1.json();
+
+        if (d1.status !== 'success') { alert(d1.msg); return; }
+
+        const inst = d1.data.instantaneous;
+        const billing = d1.data.billing_indexes;
+        const obis = d1.data.obis_registers;
+
+        document.getElementById('val-voltage').innerText = inst.voltage_l1 + ' V';
+        document.getElementById('val-current').innerText = inst.current_a + ' A';
+        document.getElementById('val-power').innerText = inst.power_kw + ' kW';
+        document.getElementById('val-frequency').innerText = inst.frequency_hz + ' Hz';
+        document.getElementById('val-pf').innerText = inst.power_factor;
+
+        document.getElementById('val-hp').innerText = billing.hp_kwh + ' kWh';
+        document.getElementById('val-hc').innerText = billing.hc_kwh + ' kWh';
+        document.getElementById('val-pointe').innerText = billing.pointe_kwh + ' kWh';
+
+        const tbody = document.querySelector('#obisTable tbody');
+        tbody.innerHTML = '';
+        for (const [code, reg] of Object.entries(obis)) {
+            tbody.innerHTML += `<tr>
+                <td class="obis-code">${code}</td>
+                <td style="color: white;">${reg.name}</td>
+                <td style="font-weight: bold; color: var(--secondary);">${reg.value}</td>
+                <td style="color: var(--text-muted);">${reg.unit}</td>
+            </tr>`;
+        }
+
+        const res2 = await fetch(`/api/v1/dlms/load-profile/${meter}`);
+        const d2 = await res2.json();
+
+        if (d2.status === 'success') {
+            renderLoadProfile(d2.profile);
+        }
+
+        document.getElementById('readingPanel').classList.add('visible');
+    }
+
+    function renderLoadProfile(profile) {
+        const labels = profile.map(p => p.timestamp.split(' ')[1]);
+        const powers = profile.map(p => p.power_kw);
+
+        if (loadChart) loadChart.destroy();
+
+        const ctx = document.getElementById('loadProfileChart').getContext('2d');
+        loadChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Puissance Active (kW)',
+                    data: powers,
+                    borderColor: 'rgba(0,224,255,0.9)',
+                    backgroundColor: 'rgba(0,224,255,0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 0,
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#aaa' } }
+                },
+                scales: {
+                    x: {
+                        ticks: {
+                            color: '#888',
+                            maxTicksLimit: 24,
+                            callback: function(val, idx) {
+                                return idx % 4 === 0 ? this.getLabelForValue(val) : '';
+                            }
+                        },
+                        grid: { color: 'rgba(255,255,255,0.05)' }
+                    },
+                    y: {
+                        ticks: { color: '#888' },
+                        grid: { color: 'rgba(255,255,255,0.05)' },
+                        title: { display: true, text: 'kW', color: '#aaa' }
+                    }
+                }
+            }
+        });
+    }
+
+    document.getElementById('addDcuForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            name: document.getElementById('dcu_name').value,
+            protocol: document.getElementById('dcu_protocol').value,
+            transformer_id: document.getElementById('dcu_transformer').value,
+            region_id: document.getElementById('dcu_region') ? document.getElementById('dcu_region').value : null
+        };
+        const res = await fetch('/api/v1/dcu/add', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.status === 'success') location.reload();
+        else alert('Erreur : ' + data.msg);
+    });
+
+    async function pollDCU(dcuId, btn) {
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Initialisation...';
+        btn.disabled = true;
+
+        try {
+            const res = await fetch(`/api/v1/dcu/${dcuId}/poll`, { method: 'POST' });
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                const taskId = data.task_id;
+                pollTaskStatus(taskId, btn, dcuId);
+            } else {
+                alert('Erreur : ' + data.msg);
+                btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> Interroger';
+                btn.disabled = false;
+            }
+        } catch (err) {
+            console.error(err);
+            btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> Interroger';
+            btn.disabled = false;
+        }
+    }
+
+    async function pollTaskStatus(taskId, btn, dcuId) {
+        const el = document.getElementById(`poll-result-${dcuId}`);
+        el.style.display = 'block';
+        el.innerHTML = '<i class="fa-solid fa-clock"></i> Tâche en cours dans le worker...';
+
+        const interval = setInterval(async () => {
+            const res = await fetch(`/api/v1/tasks/${taskId}`);
+            const data = await res.json();
+
+            if (data.state === 'SUCCESS') {
+                clearInterval(interval);
+                const r = data.result;
+                btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> Interroger';
+                btn.disabled = false;
+
+                el.innerHTML = `
+                    <div style="color: var(--success); margin-bottom: 0.5rem; font-weight: bold;">
+                        <i class="fa-solid fa-check-circle"></i> Télé-relève ${r.dcu_name} terminée
+                    </div>
+                    <div>📡 Protocole : <strong>${r.protocol}</strong></div>
+                    <div>✅ Réussite : <strong style="color: var(--success);">${r.meters_ok}</strong> / ${r.total_meters}</div>
+                    <div>📊 Taux : <strong>${r.success_rate}%</strong></div>
+                    <div>⏱️ Latence moy. : <strong>${r.avg_latency_ms} ms</strong></div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">
+                        Traitement asynchrone terminé à ${new Date(r.timestamp).toLocaleTimeString()}
+                    </div>
+                `;
+            } else if (data.state === 'FAILURE') {
+                clearInterval(interval);
+                btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> Interroger';
+                btn.disabled = false;
+                el.innerHTML = `<div style="color: var(--danger);">Erreur Worker: ${data.msg}</div>`;
+            }
+        }, 2000);
+    }
+    document.querySelectorAll('.poll-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const dcuId = this.getAttribute('data-dcu-id');
+            pollDCU(dcuId, this);
+        });
+    });
+
+    // ======= DCU CRUD JS =======
+    const dcuModal = document.getElementById('editDcuModal');
+    
+    document.querySelectorAll('.btn-edit-dcu').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('edit_dcu_id').value = this.dataset.id;
+            document.getElementById('edit_dcu_name').value = this.dataset.name;
+            document.getElementById('edit_dcu_ip').value = this.dataset.ip;
+            document.getElementById('edit_dcu_protocol').value = this.dataset.proto;
+            document.getElementById('edit_dcu_transformer').value = this.dataset.transfo || "";
+            if(document.getElementById('edit_dcu_region')) {
+                document.getElementById('edit_dcu_region').value = this.dataset.region || "";
+            }
+            dcuModal.classList.add('active');
+        });
+    });
+
+    function closeDcuModal() { dcuModal.classList.remove('active'); }
+
+    document.getElementById('editDcuForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const id = document.getElementById('edit_dcu_id').value;
+        const payload = {
+            name: document.getElementById('edit_dcu_name').value,
+            ip_address: document.getElementById('edit_dcu_ip').value,
+            protocol: document.getElementById('edit_dcu_protocol').value,
+            transformer_id: document.getElementById('edit_dcu_transformer').value,
+            region_id: document.getElementById('edit_dcu_region') ? document.getElementById('edit_dcu_region').value : null
+        };
+        try {
+            const res = await fetch(`/api/v1/dcu/${id}`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if(data.status === 'success') location.reload();
+            else alert('Erreur : ' + data.msg);
+        } catch(e) { alert('Erreur réseau'); }
+    });
+
+    document.querySelectorAll('.btn-del-dcu').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const id = this.dataset.id;
+            const name = this.dataset.name;
+            if(confirm(`Êtes-vous sûr de vouloir supprimer le concentrateur ${name} ?`)) {
+                fetch(`/api/v1/dcu/${id}`, { method: 'DELETE' })
+                    .then(res => res.json())
+                    .then(data => {
+                        if(data.status === 'success') location.reload();
+                        else alert('Erreur : ' + data.msg);
+                    });
+            }
+        });
+    });
+
+    // ======= METER ASSIGNMENT JS =======
+    document.querySelectorAll('.dcu-assign-meter-form').forEach(form => {
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const dcuId = this.dataset.dcuId;
+            const meterNumber = this.querySelector('input').value;
+            try {
+                const res = await fetch(`/api/v1/dcu/${dcuId}/assign-meter`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ meter_number: meterNumber })
+                });
+                const data = await res.json();
+                if(data.status === 'success') location.reload();
+                else alert('Erreur : ' + data.msg);
+            } catch(e) { alert('Erreur réseau'); }
+        });
+    });
+
+    document.querySelectorAll('.dcu-meter-unlink').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const meterId = this.dataset.meterId;
+            const meterNum = this.dataset.meterNumber;
+            if(confirm(`Détacher le compteur ${meterNum} de ce concentrateur ?`)) {
+                fetch('/api/v1/dcu/unassign-meter', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ meter_id: meterId })
+                }).then(res => res.json())
+                  .then(data => {
+                      if(data.status === 'success') location.reload();
+                      else alert('Erreur : ' + data.msg);
+                  });
+            }
+        });
+    });
+</script>
+{% endblock %}

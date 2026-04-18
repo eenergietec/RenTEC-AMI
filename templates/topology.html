@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+
+{% block title %}Topologie Réseau{% endblock %}
+
+{% block extra_head %}
+<style>
+    .topology-container { display: flex; flex-direction: column; gap: 2rem; }
+    .tr-node { background: rgba(0, 0, 0, 0.4); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1.5rem; }
+    .tr-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.8rem; }
+    
+    .feeder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 1.5rem; }
+    .feeder-node { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 1.2rem; }
+    .feeder-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    
+    .pole-list { display: flex; flex-direction: column; gap: 0.5rem; }
+    .pole-item { background: rgba(0,0,0,0.2); padding: 0.6rem 0.8rem; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; }
+    
+    .meter-badge { font-size: 0.75rem; background: rgba(0,224,255,0.1); color: var(--primary); padding: 0.2rem 0.4rem; border-radius: 4px; border: 1px solid rgba(0,224,255,0.2); }
+    
+    .btn-add-sm { background: none; border: 1px dashed rgba(255,255,255,0.3); color: var(--text-muted); padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+    .btn-add-sm:hover { border-color: var(--primary); color: var(--primary); }
+    
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 2000; }
+    .modal-overlay.active { display: flex; }
+    .modal-content { background: rgba(15, 23, 42, 0.98); border: 1px solid var(--glass-border); padding: 2rem; border-radius: 12px; width: 400px; }
+    
+    form label { display: block; margin-bottom: 0.4rem; color: var(--text-muted); font-size: 0.85rem; }
+    form input { width: 100%; padding: 0.6rem; margin-bottom: 1rem; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; border-radius: 6px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit"><i class="fa-solid fa-sitemap"></i> {{ _('nav_topology') }}</h1>
+    <p style="color: var(--text-muted);">Gestion hiérarchique : Postes Source > Départs > Poteaux.</p>
+</div>
+
+<div class="topology-container">
+    {% for t in transformers %}
+    <div class="tr-node">
+        <div class="tr-header">
+            <div>
+                <h2 class="title-outfit" style="color: var(--primary); margin: 0;">{{ t.name }}</h2>
+                <span style="font-size: 0.8rem; color: var(--text-muted);">{{ t.location or 'Emplacement inconnu' }} | {{ t.capacity_kva }} kVA</span>
+            </div>
+            <button class="btn-primary" onclick="openAddFeederModal({{ t.id }}, '{{ t.name }}')">
+                <i class="fa-solid fa-plus"></i> Nouveau Départ
+            </button>
+        </div>
+
+        <div class="feeder-grid">
+            {% for f in t.feeders %}
+            <div class="feeder-node">
+                <div class="feeder-header">
+                    <strong style="color: var(--secondary);"><i class="fa-solid fa-code-branch"></i> {{ f.name }}</strong>
+                    <button class="btn-add-sm" onclick="openAddPoleModal({{ f.id }}, '{{ f.name }}')">
+                        <i class="fa-solid fa-plus"></i> Poteau
+                    </button>
+                </div>
+                
+                <div class="pole-list">
+                    {% for p in f.poles %}
+                    <div class="pole-item">
+                        <span><i class="fa-solid fa-grip-lines-vertical" style="color: var(--text-muted);"></i> {{ p.pole_number }}</span>
+                        <div style="display: flex; gap: 0.4rem; align-items: center;">
+                            <span class="meter-badge">{{ p.meters|length }} Compteur(s)</span>
+                            <button style="background:none; border:none; color: var(--danger); cursor:pointer; font-size: 0.8rem;" onclick="deletePole({{ p.id }}, '{{ p.pole_number }}')">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div style="font-size: 0.8rem; color: var(--text-muted); font-style: italic; text-align: center;">Aucun poteau déclaré.</div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% else %}
+            <div style="color: var(--text-muted); font-style: italic; padding: 1rem;">Aucun départ (feeder) configuré pour ce poste.</div>
+            {% endfor %}
+        </div>
+    </div>
+    {% else %}
+    <div class="glass-panel" style="padding: 2rem; text-align: center; color: var(--text-muted);">
+        Aucun poste source disponible pour votre compte.
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Modal Ajout Feeder -->
+<div class="modal-overlay" id="addFeederModal">
+    <div class="modal-content">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);">Nouveau Départ (Feeder)</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">Poste : <span id="target_tr_name" style="color: white; font-weight: bold;"></span></p>
+        <form id="addFeederForm">
+            <input type="hidden" id="feeder_tr_id">
+            <label>Nom du Départ</label>
+            <input type="text" id="feeder_name" required placeholder="Ex: Départ Nord 1">
+            <label>Latitude (Optionnel)</label>
+            <input type="number" step="any" id="feeder_lat">
+            <label>Longitude (Optionnel)</label>
+            <input type="number" step="any" id="feeder_lng">
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button type="button" class="btn-primary" style="flex: 1; background: rgba(255,255,255,0.05);" onclick="closeModal('addFeederModal')">Annuler</button>
+                <button type="submit" class="btn-primary" style="flex: 1;">Créer</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Ajout Pole -->
+<div class="modal-overlay" id="addPoleModal">
+    <div class="modal-content">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--secondary);">Nouveau Poteau / Appui</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">Sur le départ : <span id="target_feeder_name" style="color: white; font-weight: bold;"></span></p>
+        <form id="addPoleForm">
+            <input type="hidden" id="pole_feeder_id">
+            <label>Numéro de Poteau (Identifiant Unique)</label>
+            <input type="text" id="pole_number" required placeholder="Ex: PT-MAR-001">
+            <label>Latitude</label>
+            <input type="number" step="any" id="pole_lat">
+            <label>Longitude</label>
+            <input type="number" step="any" id="pole_lng">
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button type="button" class="btn-primary" style="flex: 1; background: rgba(255,255,255,0.05);" onclick="closeModal('addPoleModal')">Annuler</button>
+                <button type="submit" class="btn-primary" style="flex: 1;">Créer</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+
+    function openAddFeederModal(trId, trName) {
+        document.getElementById('feeder_tr_id').value = trId;
+        document.getElementById('target_tr_name').innerText = trName;
+        document.getElementById('addFeederModal').classList.add('active');
+    }
+
+    function openAddPoleModal(feederId, feederName) {
+        document.getElementById('pole_feeder_id').value = feederId;
+        document.getElementById('target_feeder_name').innerText = feederName;
+        document.getElementById('addPoleModal').classList.add('active');
+    }
+
+    document.getElementById('addFeederForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            name: document.getElementById('feeder_name').value,
+            transformer_id: document.getElementById('feeder_tr_id').value,
+            latitude: document.getElementById('feeder_lat').value || null,
+            longitude: document.getElementById('feeder_lng').value || null
+        };
+        const res = await fetch('/api/v1/feeders', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        if(res.ok) location.reload();
+        else alert('Erreur lors de la création du départ');
+    });
+
+    document.getElementById('addPoleForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            pole_number: document.getElementById('pole_number').value,
+            feeder_id: document.getElementById('pole_feeder_id').value,
+            latitude: document.getElementById('pole_lat').value || null,
+            longitude: document.getElementById('pole_lng').value || null
+        };
+        const res = await fetch('/api/v1/poles', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        if(res.ok) location.reload();
+        else alert('Erreur : Vérifiez que le numéro de poteau est unique.');
+    });
+
+    async function deletePole(id, num) {
+        if(!confirm(`Supprimer le poteau ${num} ?`)) return;
+        const res = await fetch(`/api/v1/poles/${id}`, { method: 'DELETE' });
+        if(res.ok) location.reload();
+        else alert('Erreur lors de la suppression');
+    }
+</script>
+{% endblock %}

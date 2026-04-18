@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="{{ current_lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RenTEC AMI | {% block title %}{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="main-layout {{ 'rtl' if current_lang == 'ar' else '' }}">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <a href="{{ url_for('dashboard') }}" class="sidebar-logo title-outfit">
+                <span class="logo-glow"></span>
+                RenTEC <span style="color: var(--primary);">AMI</span>
+            </a>
+        </div>
+        
+        <!-- Language Selector -->
+        <div class="lang-selector">
+            <a href="{{ url_for('set_language', lang='fr') }}" class="lang-btn {{ 'active' if current_lang == 'fr' else '' }}">FR</a>
+            <a href="{{ url_for('set_language', lang='en') }}" class="lang-btn {{ 'active' if current_lang == 'en' else '' }}">EN</a>
+            <a href="{{ url_for('set_language', lang='ar') }}" class="lang-btn {{ 'active' if current_lang == 'ar' else '' }}">AR</a>
+        </div>
+
+        <nav class="sidebar-nav">
+            <ul class="nav-links">
+                <li class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">
+                    <a href="{{ url_for('dashboard') }}"><i class="fa-solid fa-gauge"></i> <span>{{ _('nav_overview') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'billing_page' else '' }}">
+                    <a href="{{ url_for('billing_page') }}"><i class="fa-solid fa-receipt"></i> <span>{{ _('nav_billing') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'vending' else '' }}">
+                    <a href="{{ url_for('vending') }}"><i class="fa-solid fa-bolt"></i> <span>{{ _('nav_vending') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'customers' else '' }}">
+                    <a href="{{ url_for('customers') }}"><i class="fa-solid fa-users"></i> <span>{{ _('nav_customers') }}</span></a>
+                </li>
+                
+                {% if session.get('role') in ['admin', 'director'] %}
+                <li class="nav-divider">{{ _('nav_admin') }}</li>
+                <li class="{{ 'active' if request.endpoint == 'devices' else '' }}">
+                    <a href="{{ url_for('devices') }}"><i class="fa-solid fa-microchip"></i> <span>{{ _('nav_devices') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'transformers_page' else '' }}">
+                    <a href="{{ url_for('transformers_page') }}"><i class="fa-solid fa-tower-broadcast"></i> <span>{{ _('nav_transformers') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'tariffs_page' else '' }}">
+                    <a href="{{ url_for('tariffs_page') }}"><i class="fa-solid fa-tags"></i> <span>{{ _('nav_tariffs') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'regions_page' else '' }}">
+                    <a href="{{ url_for('regions_page') }}"><i class="fa-solid fa-map"></i> <span>{{ _('nav_regions') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'topology_page' else '' }}">
+                    <a href="{{ url_for('topology_page') }}"><i class="fa-solid fa-sitemap"></i> <span>{{ _('nav_topology') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'assets_dashboard' else '' }}">
+                    <a href="{{ url_for('assets_dashboard') }}"><i class="fa-solid fa-gauge-high"></i> <span>{{ _('nav_asset_dashboard') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'billing_run_page' else '' }}">
+                    <a href="{{ url_for('billing_run_page') }}"><i class="fa-solid fa-file-invoice-dollar"></i> <span>{{ _('nav_billing_run') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'security_page' else '' }}">
+                    <a href="{{ url_for('security_page') }}"><i class="fa-solid fa-shield-halved"></i> <span>{{ _('nav_security') }}</span></a>
+                </li>
+                {% endif %}
+
+                <li class="nav-divider">{{ _('nav_monitoring') }}</li>
+                <li class="{{ 'active' if request.endpoint == 'alarms' else '' }}">
+                    <a href="{{ url_for('alarms') }}"><i class="fa-solid fa-bell"></i> <span>{{ _('nav_alarms') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'notifications_page' else '' }}">
+                    <a href="{{ url_for('notifications_page') }}"><i class="fa-solid fa-envelope"></i> <span>{{ _('nav_notifications') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'analytics' else '' }}">
+                    <a href="{{ url_for('analytics') }}"><i class="fa-solid fa-chart-line"></i> <span>{{ _('nav_analytics') }}</span></a>
+                </li>
+                {% if session.get('role') in ['admin', 'director'] %}
+                <li class="{{ 'active' if request.endpoint == 'analytics_bi' else '' }}">
+                    <a href="{{ url_for('analytics_bi') }}"><i class="fa-solid fa-brain"></i> <span>{{ _('nav_bi') }}</span></a>
+                </li>
+                {% endif %}
+                <li class="{{ 'active' if request.endpoint == 'map_page' else '' }}">
+                    <a href="{{ url_for('map_page') }}"><i class="fa-solid fa-map-location-dot"></i> <span>{{ _('nav_map') }}</span></a>
+                </li>
+
+                {% if session.get('role') in ['admin', 'director'] %}
+                <li class="nav-divider">{{ _('nav_system') }}</li>
+                <li class="{{ 'active' if request.endpoint == 'dlms_page' else '' }}">
+                    <a href="{{ url_for('dlms_page') }}"><i class="fa-solid fa-terminal"></i> <span>{{ _('nav_dlms_debug') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'audit_page' else '' }}">
+                    <a href="{{ url_for('audit_page') }}"><i class="fa-solid fa-clock-rotate-left"></i> <span>{{ _('nav_audit') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'users_page' else '' }}">
+                    <a href="{{ url_for('users_page') }}"><i class="fa-solid fa-user-shield"></i> <span>{{ _('nav_users') }}</span></a>
+                </li>
+                <li class="{{ 'active' if request.endpoint == 'settings' else '' }}">
+                    <a href="{{ url_for('settings') }}"><i class="fa-solid fa-gear"></i> <span>{{ _('nav_settings') }}</span></a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+
+        <div class="sidebar-footer">
+            <a href="{{ url_for('logout') }}" class="logout-btn">
+                <i class="fa-solid fa-power-off"></i> <span>{{ _('logout') }}</span>
+            </a>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="content-area">
+        {% block content %}{% endblock %}
+    </main>
+
+    <script>
+        function toggleTheme() {
+            document.body.classList.toggle('light-mode');
+            const isLight = document.body.classList.contains('light-mode');
+            localStorage.setItem('theme', isLight ? 'light' : 'dark');
+        }
+
+        if (localStorage.getItem('theme') === 'light') {
+            document.body.classList.add('light-mode');
+        }
+
+        // Notification system could be generic here
+        console.log("RenTEC HES Loaded");
+    </script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>

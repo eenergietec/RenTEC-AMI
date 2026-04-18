@@ -1,0 +1,122 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: rentec_db
+    restart: always
+    environment:
+      POSTGRES_USER: rentec
+      POSTGRES_PASSWORD: rentec123
+      POSTGRES_DB: rentec_hes
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432" # Use 5433 on host to avoid conflict with local PG if any
+    networks:
+      - rentec_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rentec -d rentec_hes"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: rentec_app
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://rentec:rentec123@db:5432/rentec_hes
+      - SECRET_KEY=rentec_ami_secure_2026_prod
+      - FLASK_DEBUG=1
+    volumes:
+      - .:/app
+    command: gunicorn --bind 0.0.0.0:5000 --reload app:app
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+    networks:
+      - rentec_network
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: rentec_proxy
+    restart: always
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./localhost.crt:/etc/nginx/ssl/localhost.crt:ro
+      - ./localhost.key:/etc/nginx/ssl/localhost.key:ro
+    depends_on:
+      - app
+    networks:
+      - rentec_network
+
+  mqtt:
+    image: eclipse-mosquitto:latest
+    container_name: rentec_mqtt
+    restart: always
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    networks:
+      - rentec_network
+
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: rentec_influx
+    restart: always
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=rentec123_influx
+      - DOCKER_INFLUXDB_INIT_ORG=rentec
+      - DOCKER_INFLUXDB_INIT_BUCKET=meter_readings
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=rentec_super_token_2026
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+    networks:
+      - rentec_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: rentec_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - rentec_network
+
+  worker:
+    build: .
+    container_name: rentec_worker
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://rentec:rentec123@db:5432/rentec_hes
+      - REDIS_URL=redis://redis:6379/0
+      - INFLUXDB_URL=http://rentec_influx:8086
+      - INFLUXDB_TOKEN=rentec_super_token_2026
+      - INFLUXDB_ORG=rentec
+      - INFLUXDB_BUCKET=meter_readings
+    command: celery -A tasks worker --loglevel=info
+    depends_on:
+      - redis
+      - db
+      - influxdb
+    networks:
+      - rentec_network
+
+networks:
+  rentec_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  influxdb_data:

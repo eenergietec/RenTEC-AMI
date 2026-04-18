@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+
+{% block title %}Facturation & Invoicing{% endblock %}
+
+{% block extra_head %}
+<style>
+    .invoice-card { background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border); border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem; transition: all 0.3s; }
+    .invoice-card:hover { background: rgba(255,255,255,0.05); transform: translateY(-2px); }
+    .status-unpaid { color: #f55; background: rgba(255,50,50,0.1); padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: bold; }
+    .status-paid { color: var(--success); background: rgba(0,255,136,0.1); padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: bold; }
+    .btn-pdf { background: rgba(255,255,255,0.1); border: 1px solid var(--glass-border); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none; font-size: 0.9rem; }
+    .btn-pdf:hover { background: rgba(255,255,255,0.2); }
+    .btn-pay { background: var(--secondary); border: none; color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; font-weight: bold; transition: 0.3s; }
+    .btn-pay:hover { filter: brightness(1.2); transform: scale(1.05); }
+    .payment-method-card { background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); padding: 1rem; border-radius: 10px; cursor: pointer; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 1rem; }
+    .payment-method-card:hover { border-color: var(--secondary); background: rgba(255,255,255,0.1); }
+    .payment-method-card.active { border-color: var(--secondary); background: rgba(98, 54, 255, 0.2); }
+    .billing-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+    <h1 class="page-title title-outfit" style="margin-bottom: 0;">{{ _('billing_title') }}</h1>
+    <div class="glass-panel" style="padding: 0.5rem 1rem; border-radius: 12px;">
+        <button class="btn-primary" onclick="showGenerateModal()"><i class="fa-solid fa-plus"></i> Générer Factures Mensuelles</button>
+    </div>
+</div>
+
+<div class="glass-panel" style="padding: 1.5rem;">
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="text-align: left; border-bottom: 1px solid var(--glass-border);">
+                <th style="padding: 1rem;">Référence <small>RenTEC HES - Édition Industrielle</small></th>
+                <th style="padding: 1rem;">Client / Compteur</th>
+                <th style="padding: 1rem;">{{ _('amount') }}</th>
+                <th style="padding: 1rem;">{{ _('status') }}</th>
+                <th style="padding: 1rem;">Actions</th>
+            </tr>
+        </thead>
+    </table>
+    <div id="invoices-list">
+        <!-- Data loaded via JS -->
+        <p style="text-align: center; color: var(--text-muted); padding: 2rem;">Chargement des factures...</p>
+    </div>
+</div>
+
+<!-- Modal Paiement (Mobile Money) -->
+<div id="payment-modal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 2001; justify-content: center; align-items: center;">
+    <div class="glass-panel" style="width: 450px; padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 0.5rem; color: var(--secondary);">Paiement Mobile Money</h3>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1.5rem;">Veuillez choisir votre opérateur pour régler la facture <span id="payment-invoice-id" style="color: white; font-weight: bold;"></span></p>
+        
+        <div id="payment-methods">
+            <div class="payment-method-card" onclick="selectMethod(this, 'Orange Money')">
+                <div style="width: 40px; height: 40px; background: #FF7900; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><i class="fa-solid fa-mobile-screen"></i></div>
+                <div><strong>Orange Money</strong><br/><small style="color: var(--text-muted);">Paiement sécurisé via Orange Niger</small></div>
+            </div>
+            <div class="payment-method-card" onclick="selectMethod(this, 'Airtel Money')">
+                <div style="width: 40px; height: 40px; background: #E40000; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><i class="fa-solid fa-mobile-screen"></i></div>
+                <div><strong>Airtel Money</strong><br/><small style="color: var(--text-muted);">Service financier Airtel Niger</small></div>
+            </div>
+            <div class="payment-method-card" onclick="selectMethod(this, 'Moov Africa')">
+                <div style="width: 40px; height: 40px; background: #009FE3; border-radius: 8px; display: flex; align-items: center; justify-content: center;"><i class="fa-solid fa-mobile-screen"></i></div>
+                <div><strong>Moov Money</strong><br/><small style="color: var(--text-muted);">Paiement Moov Africa Niger</small></div>
+            </div>
+        </div>
+
+        <div style="margin-top: 2rem; display: flex; gap: 1rem;">
+            <button class="btn-secondary" style="flex: 1;" onclick="hidePaymentModal()">Annuler</button>
+            <button class="btn-primary" id="btn-final-pay" style="flex: 1;" onclick="confirmPayment()" disabled>Initier le Paiement</button>
+        </div>
+        
+        <div id="payment-status-sim" style="display: none; margin-top: 1.5rem; text-align: center; background: rgba(0,255,136,0.1); border: 1px dashed var(--success); padding: 1rem; border-radius: 8px;">
+            <i class="fa-solid fa-spinner fa-spin"></i> Simulation USSD Push en cours...
+        </div>
+    </div>
+</div>
+
+<!-- Modal Génération Facture -->
+<div id="billing-modal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 2000; justify-content: center; align-items: center;">
+    <div class="glass-panel" style="width: 400px; padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem;">Générer Facture Mensuelle</h3>
+        <div style="margin-bottom: 1rem;">
+            <label style="display: block; margin-bottom: 0.5rem; color: var(--text-muted);">Sélectionner Compteur Postpaid</label>
+            <select id="bill-meter-id" style="width: 100%; padding: 0.8rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); color: white; border-radius: 8px;">
+                <!-- Loaded via JS -->
+            </select>
+        </div>
+        <div style="display: flex; gap: 1rem;">
+            <button class="btn-secondary" style="flex: 1;" onclick="hideGenerateModal()">Annuler</button>
+            <button class="btn-primary" style="flex: 1;" onclick="confirmGenerateBill()">Générer</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    async function loadInvoices() {
+        try {
+            const res = await fetch('/api/v1/invoices');
+            const data = await res.json();
+            const container = document.getElementById('invoices-list');
+            
+            if (data.length === 0) {
+                container.innerHTML = '<p style="text-align: center; color: var(--text-muted); padding: 2rem;">Aucune facture générée pour le moment.</p>';
+                return;
+            }
+
+            container.innerHTML = data.map(inv => `
+                <div class="invoice-card">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <div style="font-weight: bold; font-size: 1.1rem; color: var(--primary);">${inv.ref}</div>
+                            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                Client: <span style="color: white;">${inv.customer}</span> | 
+                                Compteur: <span style="color: white;">${inv.meter}</span>
+                            </div>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 1.2rem; font-weight: bold;">${inv.amount.toLocaleString('fr-FR')} FCFA</div>
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">${inv.kwh} kWh consommés</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.05);">
+                        <div>
+                            <span class="status-${inv.status.toLowerCase()}">${inv.status}</span>
+                            <span style="font-size: 0.8rem; color: var(--text-muted); margin-left: 0.5rem;">Générée le ${inv.date}</span>
+                        </div>
+                         <div style="display: flex; gap: 0.5rem;">
+                            ${inv.status === 'UNPAID' ? `
+                                <button class="btn-pay" onclick="showPaymentModal(${inv.id}, ${inv.amount})">
+                                    <i class="fa-solid fa-wallet"></i> Payer
+                                </button>
+                            ` : ''}
+                            <a href="/api/v1/invoices/${inv.id}/pdf" class="btn-pdf">
+                                <i class="fa-solid fa-file-pdf"></i> PDF
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    async function showGenerateModal() {
+        const res = await fetch('/api/v1/meters');
+        const meters = await res.json();
+        // filter postpaid in UI for demo
+        const select = document.getElementById('bill-meter-id');
+        select.innerHTML = '<option value="">-- Choisir --</option>' + 
+            meters.map(m => `<option value="${m.id}">${m.meter_number} (${m.customer})</option>`).join('');
+        
+        document.getElementById('billing-modal').style.display = 'flex';
+    }
+
+    function hideGenerateModal() {
+        document.getElementById('billing-modal').style.display = 'none';
+    }
+
+    async function confirmGenerateBill() {
+        const meterId = document.getElementById('bill-meter-id').value;
+        if (!meterId) return alert('Veuillez choisir un compteur');
+        
+        try {
+            const res = await fetch('/api/v1/billing/generate', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({meter_id: parseInt(meterId)})
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+                hideGenerateModal();
+                loadInvoices();
+            } else {
+                alert(data.msg);
+            }
+        } catch (e) { alert('Erreur réseau'); }
+    }
+
+    let selectedInvoiceId = null;
+    let selectedAmount = 0;
+    let selectedMethod = null;
+
+    function showPaymentModal(id, amount) {
+        selectedInvoiceId = id;
+        selectedAmount = amount;
+        document.getElementById('payment-invoice-id').innerText = "#" + id + " (" + amount.toLocaleString() + " F)";
+        document.getElementById('payment-modal').style.display = 'flex';
+    }
+
+    function hidePaymentModal() {
+        document.getElementById('payment-modal').style.display = 'none';
+        document.getElementById('payment-status-sim').style.display = 'none';
+    }
+
+    function selectMethod(el, method) {
+        document.querySelectorAll('.payment-method-card').forEach(c => c.classList.remove('active'));
+        el.classList.add('active');
+        selectedMethod = method;
+        document.getElementById('btn-final-pay').disabled = false;
+    }
+
+    async function confirmPayment() {
+        const btn = document.getElementById('btn-final-pay');
+        btn.disabled = true;
+        document.getElementById('payment-status-sim').style.display = 'block';
+
+        const resInit = await fetch('/api/v1/payments/initiate', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                invoice_id: selectedInvoiceId,
+                amount: selectedAmount,
+                method: selectedMethod
+            })
+        });
+        const dataInit = await resInit.json();
+
+        setTimeout(async () => {
+            const resCallback = await fetch('/api/v1/payments/callback', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    payment_ref: dataInit.payment_ref,
+                    status: 'SUCCESS',
+                    invoice_id: selectedInvoiceId,
+                    amount: selectedAmount
+                })
+            });
+            const dataFinal = await resCallback.json();
+            
+            if (dataFinal.status === 'acknowledged') {
+                alert(`Succès! Paiement ${selectedMethod} confirmé pour la facture #${selectedInvoiceId}`);
+                hidePaymentModal();
+                loadInvoices();
+            }
+        }, 3000);
+    }
+
+    loadInvoices();
+</script>
+{% endblock %}

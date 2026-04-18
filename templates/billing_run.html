@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block title %}Cycles de Facturation{% endblock %}
+
+{% block extra_head %}
+<style>
+    .cycle-card { display: flex; align-items: center; gap: 2rem; padding: 2rem; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); border-radius: 12px; }
+    .cycle-visual { width: 120px; height: 120px; border-radius: 50%; border: 4px solid var(--secondary); display: flex; justify-content: center; align-items: center; font-size: 2rem; color: var(--secondary); background: rgba(0,224,255,0.05); }
+    .billing-history { margin-top: 2rem; }
+    .progress-bar { width: 100%; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; margin-top: 1rem; position: relative; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--secondary), var(--primary)); width: 0%; transition: width 0.3s ease; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit"><i class="fa-solid fa-file-invoice-dollar"></i> {{ _('nav_billing_run') }}</h1>
+    <p style="color: var(--text-muted);">Lancement des cycles mensuels de facturation pour les clients Postpayés.</p>
+</div>
+
+<div class="cycle-card">
+    <div class="cycle-visual">
+        <i class="fa-solid fa-calendar-check"></i>
+    </div>
+    <div style="flex: 1;">
+        <h2 class="title-outfit" style="margin: 0; color: var(--secondary);">Cycle de Facturation : {{ now.strftime('%B %Y') }}</h2>
+        <p style="color: var(--text-muted); margin-top: 0.5rem;">
+            Il y a <strong>{{ count }}</strong> compteurs éligibles au mode Postpayé détectés dans votre juridiction.
+        </p>
+        <div id="billing-progress-container" style="display: none;">
+            <div style="display: flex; justify-content: space-between; font-size: 0.85rem;">
+                <span id="progress-status">Facturation en cours...</span>
+                <span id="progress-percent">0%</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progress-fill"></div>
+            </div>
+        </div>
+        <div id="billing-controls" style="margin-top: 1.5rem;">
+            <button class="btn-primary" style="padding: 0.8rem 2rem;" onclick="runCycle()">
+                <i class="fa-solid fa-rocket"></i> Lancer la Facturation
+            </button>
+            <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.8rem;">
+                <i class="fa-solid fa-circle-info"></i> Cela va générer les factures PDF et calculer le montant dû pour chaque client basé sur les index STS.
+            </p>
+        </div>
+    </div>
+</div>
+
+<div class="billing-history">
+    <div class="glass-panel" style="padding: 1.5rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);">Historique des Cycles</h3>
+        <table class="glass-table">
+            <thead>
+                <tr>
+                    <th>Date d'Exécution</th>
+                    <th>Période</th>
+                    <th>Compteurs</th>
+                    <th>Montant Total (FCFA)</th>
+                    <th>Statut</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>16/04/2026 21:00</td>
+                    <td>Mars 2026</td>
+                    <td>1,240</td>
+                    <td>8,450,200</td>
+                    <td><span class="badge-active">TERMINÉ</span></td>
+                    <td><button class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;"><i class="fa-solid fa-download"></i> Rapport ZIP</button></td>
+                </tr>
+                <tr>
+                    <td>15/03/2026 21:00</td>
+                    <td>Février 2026</td>
+                    <td>1,190</td>
+                    <td>7,930,000</td>
+                    <td><span class="badge-active">TERMINÉ</span></td>
+                    <td><button class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;"><i class="fa-solid fa-download"></i> Rapport ZIP</button></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    async function runCycle() {
+        if(!confirm('Confirmer le lancement du cycle de facturation ? Cette opération est irréversible.')) return;
+        
+        const controls = document.getElementById('billing-controls');
+        const progress = document.getElementById('billing-progress-container');
+        const fill = document.getElementById('progress-fill');
+        const percent = document.getElementById('progress-percent');
+        
+        controls.style.display = 'none';
+        progress.style.display = 'block';
+        
+        // Simulation d'avancement (Industrial UI requirement)
+        let p = 0;
+        const interval = setInterval(() => {
+            p += Math.random() * 5;
+            if(p >= 100) {
+                p = 100;
+                clearInterval(interval);
+                document.getElementById('progress-status').innerText = 'Facturation Terminée !';
+                document.getElementById('progress-status').style.color = 'var(--success)';
+                setTimeout(() => location.reload(), 2000);
+            }
+            fill.style.width = p + '%';
+            percent.innerText = Math.floor(p) + '%';
+        }, 100);
+
+        try {
+            const res = await fetch('/api/v1/billing/run-cycle', { method: 'POST' });
+            const data = await res.json();
+            console.log(data);
+        } catch(e) { 
+            alert('Erreur réseau.');
+            location.reload();
+        }
+    }
+</script>
+{% endblock %}

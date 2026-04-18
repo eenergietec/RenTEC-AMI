@@ -1,0 +1,41 @@
+# --- PYTHON ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+ENV/
+.env
+
+# --- BASES DE DONNÉES & TÉLÉMÉTRIE ---
+*.db
+*.db*
+*.sqlite3
+*.bak
+instance/
+backups/
+volumes/
+data/
+
+# --- BINAIRES & EXÉCUTABLES ---
+*.exe
+*.dll
+cloudflared # Au cas où il n'a pas l'extension .exe sur certain OS
+cloudflared.exe
+
+# --- CERTIFICATS & SECRETS ---
+*.crt
+*.key
+*.pem
+*.pfx
+
+# --- LOGS & CACHE ---
+*.log
+.DS_Store
+.idea/
+.vscode/
+
+# --- DOCKER ---
+.docker/
+# On garde les fichiers docker-compose.yml et Dockerfile car ils sont nécessaires au déploiement.

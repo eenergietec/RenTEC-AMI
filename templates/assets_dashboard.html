@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard Technique{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+    .asset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem; }
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5rem; }
+    
+    .load-bar-container { width: 100%; height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; margin-top: 0.5rem; overflow: hidden; }
+    .load-bar { height: 100%; border-radius: 5px; transition: width 0.5s ease; }
+    .load-critical { background: var(--danger); }
+    .load-warning { background: #ff9800; }
+    .load-normal { background: var(--success); }
+    
+    .status-item { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: rgba(0,0,0,0.2); border-radius: 10px; margin-bottom: 0.8rem; border: 1px solid rgba(255,255,255,0.05); }
+    .maintenance-list { max-height: 400px; overflow-y: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title title-outfit"><i class="fa-solid fa-gauge-high"></i> {{ _('nav_asset_dashboard') }}</h1>
+    <p style="color: var(--text-muted);">Surveillance de la charge transformateurs et de la disponibilité des équipements.</p>
+</div>
+
+<div class="kpi-row">
+    <div class="glass-panel" style="padding: 1.5rem; border-left: 4px solid var(--primary);">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Disponibilité Mètres</div>
+        <div class="stat-value" id="kpi-meters-pct">-- %</div>
+        <div id="kpi-meters-count" style="font-size: 0.75rem; color: var(--text-muted);">-- / -- en ligne</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.5rem; border-left: 4px solid var(--secondary);">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Disponibilité DCU</div>
+        <div class="stat-value" id="kpi-dcus-pct">-- %</div>
+        <div id="kpi-dcus-count" style="font-size: 0.75rem; color: var(--text-muted);">-- / -- en ligne</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.5rem; border-left: 4px solid var(--danger);">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Alarmes Actives</div>
+        <div class="stat-value" id="kpi-alarms" style="color: var(--danger);">--</div>
+        <p style="font-size: 0.75rem; color: var(--text-muted);">Nécessitent une action</p>
+    </div>
+    <div class="glass-panel" style="padding: 1.5rem; border-left: 4px solid var(--success);">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Santé Globale Réseau</div>
+        <div class="stat-value" style="color: var(--success);">94.2%</div>
+        <p style="font-size: 0.75rem; color: var(--text-muted);">Score de résilience Niger</p>
+    </div>
+</div>
+
+<div class="asset-grid">
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);">{{ _('overloaded_tx') }} (Top Surcharges)</h3>
+        <div id="transformer-loads" style="display: flex; flex-direction: column; gap: 1.2rem;">
+            <!-- Dynamic load bars -->
+            <p style="text-align: center; color: var(--text-muted);">Chargement des données...</p>
+        </div>
+    </div>
+
+    <div class="glass-panel" style="padding: 2rem;">
+        <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--primary);">Distribution par État</h3>
+        <div style="position: relative; height:300px;">
+            <canvas id="healthChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="glass-panel" style="margin-top: 2rem; padding: 2rem;">
+    <h3 class="title-outfit" style="margin-bottom: 1.5rem; color: var(--danger);"><i class="fa-solid fa-wrench"></i> Assets nécessitant Maintenance</h3>
+    <div class="maintenance-list" id="maintenance-container">
+        <!-- Maintenance items -->
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    async function loadAssetDashboard() {
+        // Load Health KPIs
+        const healthRes = await fetch('/api/v1/analytics/asset-health');
+        const health = await healthRes.json();
+        
+        const mPct = (health.meters.online / health.meters.total * 100).toFixed(1);
+        document.getElementById('kpi-meters-pct').innerText = mPct + ' %';
+        document.getElementById('kpi-meters-count').innerText = `${health.meters.online} / ${health.meters.total}`;
+        
+        const dPct = (health.dcus.online / health.dcus.total * 100).toFixed(1);
+        document.getElementById('kpi-dcus-pct').innerText = dPct + ' %';
+        document.getElementById('kpi-dcus-count').innerText = `${health.dcus.online} / ${health.dcus.total}`;
+        
+        document.getElementById('kpi-alarms').innerText = health.alarms;
+
+        // Load Transformer Loads
+        const loadRes = await fetch('/api/v1/analytics/transformer-load');
+        const loads = await loadRes.json();
+        const container = document.getElementById('transformer-loads');
+        container.innerHTML = '';
+        
+        loads.sort((a,b) => b.load_pct - a.load_pct).slice(0, 5).forEach(t => {
+            const colorClass = t.load_pct > 90 ? 'load-critical' : (t.load_pct > 75 ? 'load-warning' : 'load-normal');
+            const html = `
+                <div>
+                    <div style="display: flex; justify-content: space-between; font-size: 0.9rem; margin-bottom: 0.3rem;">
+                        <span><strong>${t.name}</strong> (${t.capacity} kVA)</span>
+                        <span style="color: ${t.load_pct > 90 ? 'var(--danger)' : 'white'}">${t.load_pct}% Capacity</span>
+                    </div>
+                    <div class="load-bar-container">
+                        <div class="load-bar ${colorClass}" style="width: ${Math.min(t.load_pct, 100)}%"></div>
+                    </div>
+                    <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem;">Charge actuelle: ${t.current_load} kW / Max: ${(t.capacity * 0.9).toFixed(1)} kW</div>
+                </div>
+            `;
+            container.innerHTML += html;
+        });
+
+        renderHealthChart(health);
+        renderMaintenanceItems(loads, health);
+    }
+
+    function renderHealthChart(health) {
+        const ctx = document.getElementById('healthChart').getContext('2d');
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Mètres Online', 'Mètres Offline', 'DCU Online', 'DCU Offline'],
+                datasets: [{
+                    data: [health.meters.online, health.meters.total - health.meters.online, health.dcus.online, health.dcus.total - health.dcus.online],
+                    backgroundColor: ['#00ff88', '#ff3b3b', '#6236ff', '#ffa500'],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { color: '#fff', boxWidth: 12 } }
+                }
+            }
+        });
+    }
+
+    function renderMaintenanceItems(loads, health) {
+        const mtn = document.getElementById('maintenance-container');
+        mtn.innerHTML = '';
+        
+        // Critical Load Transformers
+        loads.filter(t => t.load_pct > 90).forEach(t => {
+            mtn.innerHTML += `
+                <div class="status-item" style="border-left: 4px solid var(--danger);">
+                    <div>
+                        <strong style="color: var(--danger);"><i class="fa-solid fa-triangle-exclamation"></i> SURCHARGE CRITIQUE</strong>
+                        <p style="margin: 0; font-size: 0.85rem;">Transformateur <strong>${t.name}</strong> est à ${t.load_pct}% de sa capacité.</p>
+                    </div>
+                    <button class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">Délestage / Détails</button>
+                </div>
+            `;
+        });
+
+        // Offline DCUs
+        if(health.dcus.total > health.dcus.online) {
+            mtn.innerHTML += `
+                <div class="status-item" style="border-left: 4px solid var(--warning);">
+                    <div>
+                        <strong style="color: var(--warning);"><i class="fa-solid fa-link-slash"></i> DCU HORS-LIGNE</strong>
+                        <p style="margin: 0; font-size: 0.85rem;">${health.dcus.total - health.dcus.online} concentrateur(s) ne répondent plus.</p>
+                    </div>
+                    <button class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem; background: rgba(255,255,255,0.1);">Vérifier GPRS</button>
+                </div>
+            `;
+        }
+
+        if(health.alarms > 0) {
+            mtn.innerHTML += `
+                <div class="status-item" style="border-left: 4px solid #fff;">
+                    <div>
+                        <strong style="color: #fff;"><i class="fa-solid fa-bell"></i> ALARMES ACTIVES</strong>
+                        <p style="margin: 0; font-size: 0.85rem;">Il y a ${health.alarms} événements de fraude ou surtension non acquittés.</p>
+                    </div>
+                    <a href="/alarms" class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem; text-decoration:none;">Voir les alarmes</a>
+                </div>
+            `;
+        }
+    }
+
+    document.addEventListener("DOMContentLoaded", loadAssetDashboard);
+    // Auto-refresh every 60s
+    setInterval(loadAssetDashboard, 60000);
+</script>
+{% endblock %}

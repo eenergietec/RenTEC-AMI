@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Gestion des Alarmes{% endblock %}
+
+{% block content %}
+<div class="page-header" style="justify-content: space-between; display: flex; align-items: center; margin-bottom: 2rem;">
+    <div>
+        <h1 class="page-title title-outfit">Centre des Événements & Alarmes</h1>
+        <p style="color: var(--text-muted);">Acquittement et supervision des alertes matérielles DLMS du réseau.</p>
+    </div>
+    <div>
+        <button class="btn-primary" onclick="triggerTamper()" style="background: var(--danger);"><i class="fa-solid fa-burst"></i> Simuler Fraude (Tamper)</button>
+    </div>
+</div>
+
+<div class="glass-panel">
+    <div class="table-container">
+        <table class="glass-table">
+            <thead>
+                <tr>
+                    <th>Date et Heure</th>
+                    <th>N° Compteur</th>
+                    <th>Type d'Alarme</th>
+                    <th>Statut</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for a in alarms %}
+                <tr>
+                    <td>{{ a.timestamp.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+                    <td style="font-family: monospace;">{{ a.meter.meter_number }}</td>
+                    <td style="font-weight: bold; color: var(--danger);">
+                        <i class="fa-solid fa-triangle-exclamation"></i> {{ a.event_type }}
+                    </td>
+                    <td>
+                        {% if a.status == 'ACTIVE' %}
+                            <span class="status-badge" style="background: rgba(255,59,59,0.1); color: var(--danger); padding: 0.2rem 0.5rem; border-radius: 4px;">Non Acquittée</span>
+                        {% else %}
+                            <span class="status-badge" style="background: rgba(0,255,136,0.1); color: var(--success); padding: 0.2rem 0.5rem; border-radius: 4px;">Acquittée</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if a.status == 'ACTIVE' %}
+                        <button class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="ackAlarm({{ a.id }})">
+                            Acquitter
+                        </button>
+                        {% else %}
+                        <i class="fa-solid fa-check" style="color: var(--success);"></i>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">Aucune alarme enregistrée sur le réseau.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    async function ackAlarm(id) {
+        if(confirm("Valider l'acquittement de cette alarme ?")) {
+            try {
+                const res = await fetch('/api/v1/alarms/ack', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({alarm_id: id})
+                });
+                if(res.ok) {
+                    location.reload();
+                }
+            } catch(error) {
+                console.error("Erreur d'acquittement", error);
+            }
+        }
+    }
+    
+    async function triggerTamper() {
+        const meter = prompt("Entrez le numéro du compteur à saboter (ex: 0128244430210) :");
+        if(!meter) return;
+        try {
+            const res = await fetch('/api/v1/alarms/trigger', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({meter_number: meter})
+            });
+            const data = await res.json();
+            if(res.ok) {
+                alert(data.msg + "\n\n(Regardez votre terminal Python, un Email simulé vient d'être envoyé !)");
+                location.reload();
+            } else {
+                alert(data.error || "Erreur");
+            }
+        } catch(e) { alert("Erreur serveur lors de la simulation"); }
+    }
+</script>
+{% endblock %}
